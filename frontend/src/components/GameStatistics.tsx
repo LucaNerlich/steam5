@@ -53,20 +53,20 @@ export default function GameStatistics() {
     // The archive route 404s today's date, so never link a day that has not ended;
     // /stats/game derives these dates from picks and can return today's.
 
-    if (loading) {
-        return (
-            <section className="game-statistics">
-                <h2>Game Statistics</h2>
-                <p className="text-muted">Loading...</p>
-            </section>
-        );
-    }
-
     if (statsError && !stats) {
         return (
             <section className="game-statistics">
                 <h2>Game Statistics</h2>
                 <p className="text-muted">Game statistics are unavailable right now.</p>
+            </section>
+        );
+    }
+
+    if (loading) {
+        return (
+            <section className="game-statistics">
+                <h2>Game Statistics</h2>
+                <p className="text-muted">Loading...</p>
             </section>
         );
     }
