@@ -27,6 +27,24 @@ afterEach(() => {
 });
 
 describe('ThemeToggle OS following', () => {
+    it('does not follow the OS when only the theme cookie records a choice', async () => {
+        // The bootstrap reads localStorage, then the cookie; clearing localStorage must not
+        // make the OS handler disagree with the next page load.
+        document.cookie = 'theme=light; path=/';
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        await act(async () => root.render(<ThemeToggle/>));
+
+        matches = true;
+        await act(async () => listeners.forEach((fn) => fn({matches: true})));
+        expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+
+        act(() => root.unmount());
+        container.remove();
+        document.cookie = 'theme=; max-age=0; path=/';
+    });
+
     it('keeps following the OS after the first change instead of pinning a choice', async () => {
         const container = document.createElement('div');
         document.body.appendChild(container);

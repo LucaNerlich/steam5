@@ -90,7 +90,11 @@ export default function ThemeToggle() {
         const media = window.matchMedia('(prefers-color-scheme: dark)');
         const handler = () => {
             const s = readStoredTheme();
-            if (s !== "light" && s !== "dark") {
+            // The bootstrap in app/layout.tsx treats localStorage *or* the cookie as a
+            // recorded choice; follow the OS only when neither exists, or the page and the
+            // next load disagree after localStorage is cleared.
+            const cookieChoice = /(?:^|; )theme=(dark|light)/.test(document.cookie);
+            if (s !== "light" && s !== "dark" && !cookieChoice) {
                 // Persisting here would create the stored choice that blocks the next OS
                 // change, silently pinning the visitor to the first theme we saw.
                 setTheme(media.matches ? "dark" : "light");
