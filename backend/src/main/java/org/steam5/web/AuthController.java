@@ -61,6 +61,26 @@ public class AuthController {
     @Value("${auth.redirectBase:https://steam5.org}")
     private String defaultRedirectBase;
 
+    @jakarta.annotation.PostConstruct
+    void requireRedirectBase() {
+        // A present-but-blank REDIRECT_BASE beats the placeholder default, and then every
+        // login returns to a relative path with a null://null realm. A scheme-less value
+        // (steam5.org) fails the same way, so require an absolute URL. Refuse to start.
+        if (defaultRedirectBase == null || defaultRedirectBase.isBlank()) {
+            throw new IllegalStateException("auth.redirectBase (REDIRECT_BASE) must not be blank");
+        }
+        try {
+            final java.net.URI base = java.net.URI.create(defaultRedirectBase);
+            if (base.getScheme() == null || base.getHost() == null) {
+                throw new IllegalStateException(
+                        "auth.redirectBase (REDIRECT_BASE) must be an absolute URL with a scheme and host");
+            }
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                    "auth.redirectBase (REDIRECT_BASE) must be an absolute URL with a scheme and host", e);
+        }
+    }
+
     @GetMapping("/steam/login")
     public ResponseEntity<Void> startLogin(
             @RequestParam(value = "redirect", required = false) String redirect,
