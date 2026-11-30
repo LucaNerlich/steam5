@@ -40,6 +40,9 @@ public class AuthControllerTest {
 
         assertThrows(IllegalStateException.class, controller::requireRedirectBase);
 
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "defaultRedirectBase", "steam5.org");
+        assertThrows(IllegalStateException.class, controller::requireRedirectBase);
+
         org.springframework.test.util.ReflectionTestUtils.setField(controller, "defaultRedirectBase", "https://steam5.org");
         controller.requireRedirectBase();
     }
