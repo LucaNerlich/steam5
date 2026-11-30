@@ -181,6 +181,26 @@ public class ReviewGameStateServiceTest {
     }
 
     @Test
+    void generateDailyPicks_recordsSuccessWhenAnotherInstanceHoldsTheLock() throws Exception {
+        // Every replica fires the 00:01 trigger; all but one lose the advisory lock. The
+        // loser must still advance its gauge, or Steam5DailyPicksMissing fires on it daily.
+        final ReviewGamePick peer = new ReviewGamePick(1L, GameDate.todayUtc(), 42L, OffsetDateTime.now());
+        when(pickRepository.findByPickDate(any(LocalDate.class)))
+                .thenReturn(List.of())
+                .thenReturn(List.of())
+                .thenReturn(List.of(peer));
+        when(pickRepository.tryAcquire(anyString())).thenReturn(false);
+
+        assertEquals(List.of(peer), service.generateDailyPicks());
+
+        final java.lang.reflect.Field field = ReviewGameStateService.class.getDeclaredField("lastSuccessEpochSeconds");
+        field.setAccessible(true);
+        final java.util.concurrent.atomic.AtomicLong epoch =
+                (java.util.concurrent.atomic.AtomicLong) field.get(service);
+        assertTrue(epoch.get() > 0L, "the losing replica never recorded the peer's picks");
+    }
+
+    @Test
     void candidateValidationRunsBeforeThePersistenceLock() throws Exception {
         final java.util.concurrent.atomic.AtomicBoolean validated = new java.util.concurrent.atomic.AtomicBoolean(false);
         doAnswer(invocation -> {

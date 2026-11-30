@@ -133,8 +133,11 @@ public class ReviewGameStateService {
                 return inserted;
             });
             if (saved == null) {
-                // Another instance holds the lock; wait outside any transaction.
-                return waitForPicks(today);
+                // Another instance holds the lock; wait outside any transaction. Its rows are
+                // this instance's success signal too, or this replica's gauge never advances.
+                final List<ReviewGamePick> peer = waitForPicks(today);
+                recordPicksAvailable(peer);
+                return peer;
             }
 
             log.info("Generated {} review-game picks for {}", saved.size(), today);
@@ -148,7 +151,6 @@ public class ReviewGameStateService {
             // Only a real generation advances the "picks are available" gauges: reads that
             // return today's existing picks (every /today and /guess-auth call) must not
             // keep Steam5DailyPicksMissing green through a generation outage.
-            lastSuccessEpochSeconds.set(System.currentTimeMillis() / 1000L);
             recordPicksAvailable(saved);
             return saved;
         } finally {
