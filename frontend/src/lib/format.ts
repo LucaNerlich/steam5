@@ -81,3 +81,11 @@ export function formatPrice(amountCents: number, currency: string = 'USD', local
 }
 
 
+
+/**
+ * Archive URL for a finished day. The archive route rejects today's date, and the
+ * leaderboard/stats payloads can include it, so never link a day that has not ended.
+ */
+export function archiveHref(date: string | null | undefined, today: string = new Date().toISOString().slice(0, 10)): string | null {
+    return date && date < today ? `/review-guesser/archive/${date}` : null;
+}

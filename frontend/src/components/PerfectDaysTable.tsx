@@ -6,7 +6,7 @@ import Link from "next/link";
 import useSWR from "swr";
 import {PerfectDay} from "@/lib/perfectDays";
 import {fetchRefreshedJson, formatRefreshedAt} from "@/lib/leaderboard";
-import {formatDate} from "@/lib/format";
+import {formatDate, archiveHref} from "@/lib/format";
 
 const ENDPOINT = "/api/stats/game/perfect-days";
 
@@ -81,7 +81,9 @@ export default function PerfectDaysTable(props: {
                     </tr>
                     </thead>
                     <tbody>
-                    {data.map((entry, i) => (
+                    {data.map((entry, i) => {
+                    const archive = archiveHref(entry.gameDate);
+                    return (
                         <tr key={`${entry.steamId}-${entry.gameDate}`}>
                             <td className="num">{i + 1}</td>
                             <td>
@@ -95,12 +97,15 @@ export default function PerfectDaysTable(props: {
                                 {entry.appNames.join(', ')}
                             </td>
                             <td>
-                                <Link href={`/review-guesser/archive/${entry.gameDate}`} prefetch={false}>
-                                    View
-                                </Link>
+                                {archive && (
+                                    <Link href={archive} prefetch={false}>
+                                        View
+                                    </Link>
+                                )}
                             </td>
                         </tr>
-                    ))}
+                    );
+                })}
                     </tbody>
                 </table>
             </div>
