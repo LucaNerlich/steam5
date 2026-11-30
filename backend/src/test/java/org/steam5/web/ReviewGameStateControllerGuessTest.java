@@ -188,11 +188,15 @@ public class ReviewGameStateControllerGuessTest {
 
         assertEquals(200, res.getStatusCode().value());
         assertEquals(LIVE_APP_ID, res.getBody().appId());
-        assertEquals(LIVE_APP_ID, stale.getAppId(), "the stale row is updated in place");
-        assertEquals("101-1000", stale.getSelectedBucket());
-        assertEquals("101-1000", stale.getActualBucket());
-        assertEquals(5, stale.getPoints());
-        verify(guessRepository).save(stale);
+        // The stale row is replaced through the create path, so created_at and the
+        // throughput counter are set in one place instead of being kept from the old row.
+        verify(guessRepository).delete(stale);
+        final org.mockito.ArgumentCaptor<Guess> saved = org.mockito.ArgumentCaptor.forClass(Guess.class);
+        verify(guessRepository).save(saved.capture());
+        assertEquals(LIVE_APP_ID, saved.getValue().getAppId());
+        assertEquals("101-1000", saved.getValue().getSelectedBucket());
+        assertEquals("101-1000", saved.getValue().getActualBucket());
+        org.junit.jupiter.api.Assertions.assertNotNull(saved.getValue().getCreatedAt());
     }
 
     @Test

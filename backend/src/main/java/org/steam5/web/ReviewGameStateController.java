@@ -117,15 +117,21 @@ public class ReviewGameStateController {
         return Etags.weakEtag(List.of(objectMapper.writeValueAsString(body)));
     }
 
-    private static Set<Long> currentAppIds(List<ReviewGamePick> picks) {
-        final Set<Long> ids = new HashSet<>();
-        for (ReviewGamePick p : picks) ids.add(p.getAppId());
-        return ids;
+    private static Map<Integer, Long> appIdByRound(List<ReviewGamePick> picks) {
+        final Map<Integer, Long> byRound = new HashMap<>();
+        for (ReviewGamePick p : picks) byRound.put(p.getRoundIndex(), p.getAppId());
+        return byRound;
     }
 
+    /**
+     * A stored result belongs to today's picks only when its round still serves the same app;
+     * membership in the app set is not enough (a retained pick can move to another round).
+     */
     private static List<org.steam5.domain.Guess> currentPicksOnly(
-            List<org.steam5.domain.Guess> guesses, Set<Long> appIds) {
-        return guesses.stream().filter(g -> appIds.contains(g.getAppId())).toList();
+            List<org.steam5.domain.Guess> guesses, Map<Integer, Long> appIdByRound) {
+        return guesses.stream()
+                .filter(g -> Objects.equals(appIdByRound.get(g.getRoundIndex()), g.getAppId()))
+                .toList();
     }
 
     private static String weakEtagForStringLists(List<? extends List<String>> lists) {
@@ -182,9 +188,9 @@ public class ReviewGameStateController {
         // regenerated for the same date, the user's earlier guesses remain dated
         // today but point at replaced games — exclude them so stale results are
         // never surfaced on the new picks.
-        final Set<Long> todayAppIds = currentAppIds(picks);
+        final Map<Integer, Long> todayAppIdByRound = appIdByRound(picks);
 
-        final var guesses = currentPicksOnly(guessRepository.findAllForDay(steamId, date), todayAppIds);
+        final var guesses = currentPicksOnly(guessRepository.findAllForDay(steamId, date), todayAppIdByRound);
 
         final Map<Long, Integer> totalReviewsByAppId = new HashMap<>(lookupTotalReviewsByAppId(guesses));
         totalReviewsByAppId.putAll(recordedTotalsByAppId(picks));
@@ -219,7 +225,7 @@ public class ReviewGameStateController {
         // /my/today already hides guesses for picks that were replaced on the same date;
         // /my/day for today must agree or the client believes the round is still unguessed.
         final var guesses = isToday
-                ? currentPicksOnly(allGuesses, currentAppIds(service.generateDailyPicks()))
+                ? currentPicksOnly(allGuesses, appIdByRound(service.generateDailyPicks()))
                 : allGuesses;
         final Map<Long, Integer> totalReviewsByAppId = new HashMap<>(lookupTotalReviewsByAppId(guesses));
         totalReviewsByAppId.putAll(recordedTotalsByAppId(pickRepository.findByPickDate(day)));
@@ -439,17 +445,13 @@ public class ReviewGameStateController {
         final var existingOpt = guessRepository.findBySteamIdAndGameDateAndRoundIndex(steamId, date, roundIndex);
         if (existingOpt.isPresent()) {
             final var g = existingOpt.get();
-            if (!Objects.equals(g.getAppId(), req.appId)) {
-                g.setAppId(req.appId);
-                g.setSelectedBucket(req.bucketGuess);
-                g.setActualBucket(computedActual);
-                g.setPoints(points);
-                guessRepository.save(g);
-                return ResponseEntity.ok(new GuessResponse(req.appId, total, computedActual,
-                        computedActual.equals(req.bucketGuess)));
+            if (Objects.equals(g.getAppId(), req.appId)) {
+                final boolean alreadyOk = g.getActualBucket() != null && g.getActualBucket().equals(g.getSelectedBucket());
+                return ResponseEntity.ok(new GuessResponse(g.getAppId(), total, g.getActualBucket(), alreadyOk));
             }
-            final boolean alreadyOk = g.getActualBucket() != null && g.getActualBucket().equals(g.getSelectedBucket());
-            return ResponseEntity.ok(new GuessResponse(g.getAppId(), total, g.getActualBucket(), alreadyOk));
+            // Stale row for a different app at this round: replace it through the create path
+            // below so created_at and the guesses counter are set in one place.
+            guessRepository.delete(g);
         }
 
         // create new; guard against concurrent duplicate via the unique index
