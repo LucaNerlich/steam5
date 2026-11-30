@@ -11,9 +11,8 @@ GET https://api.steampowered.com/IStoreService/GetAppList/v1/?include_games=true
 GET https://api.steampowered.com/IStoreService/GetAppList/v1/?include_games=true&key={{apikey}}&max_results=50000&
     last_appid=1533580
 
-### GET game reviews, skip details
-GET https://store.steampowered.com/appreviews/{{appId}}?json=1&num_per_page=0&language=all&purchase_type=all&
-    key={{apikey}}
+### GET game reviews totals (GetAppReviews; the retired appreviews endpoint 302s to the store)
+GET https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json={"appid":{{appId}},"filter":1,"languages":["all"],"num_per_page":1,"purchase_type":1,"review_type":0,"filter_offtopic_activity":false}&key={{apikey}}
 
 ### Get player summaries
 GET https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?key={{appId}}&steamids={{steamId}}

@@ -14,23 +14,11 @@ headers: []
 method: GET
 name: Get Game Reviews
 sortPriority: 44.0
-url: https://store.steampowered.com/appreviews/${[appId]}
+url: https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/
 urlParameters:
 - enabled: true
-  name: json
-  value: '1'
-  id: null
-- enabled: true
-  name: num_per_page
-  value: '0'
-  id: null
-- enabled: true
-  name: language
-  value: all
-  id: null
-- enabled: true
-  name: purchase_type
-  value: all
+  name: input_json
+  value: '{"appid": ${[appId]}, "filter": 1, "languages": ["all"], "num_per_page": 1, "purchase_type": 1, "review_type": 0, "filter_offtopic_activity": false}'
   id: null
 - enabled: true
   name: key

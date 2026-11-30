@@ -7,7 +7,7 @@ backend and a Next.js frontend.
 
 - IStoreService/GetAppList: `https://steamapi.xpaw.me/#IStoreService/GetAppList`
 - Steam Storefront: `https://store.steampowered.com/api/appdetails`
-- Steam Reviews: `https://store.steampowered.com/appreviews`
+- Steam Reviews: `https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/`
 
 ### Tech stack
 
