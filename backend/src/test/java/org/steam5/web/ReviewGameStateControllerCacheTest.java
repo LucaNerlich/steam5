@@ -104,8 +104,9 @@ public class ReviewGameStateControllerCacheTest {
     void myToday_dropsGuessesNotBelongingToCurrentPicks() {
         final LocalDate today = LocalDate.now();
         // Today's current picks contain appId 42 only (the round was regenerated).
-        when(service.generateDailyPicks())
-                .thenReturn(List.of(new ReviewGamePick(1L, today, 42L, OffsetDateTime.now())));
+        final ReviewGamePick pick = new ReviewGamePick(1L, today, 42L, OffsetDateTime.now());
+        pick.setRoundIndex(1);
+        when(service.generateDailyPicks()).thenReturn(List.of(pick));
         // The user has two guesses dated today: one for the current pick (42) and one
         // left over from a pick that has since been replaced (99).
         final Guess current = new Guess(1L, "u1", today, 1, 42L, "1-100", "1-100", 5, OffsetDateTime.now());
@@ -119,6 +120,29 @@ public class ReviewGameStateControllerCacheTest {
                 (List<ReviewGameStateController.MyGuessDto>) res.getBody();
         assertNotNull(body);
         assertEquals(1, body.size(), "only the guess matching a current pick should remain");
+        assertEquals(42L, body.getFirst().appId());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void myDay_today_dropsGuessesNotBelongingToCurrentPicks() {
+        // /my/today already hid stale picks; /my/day for today must agree or the client
+        // believes the round is still unguessed.
+        final LocalDate today = GameDate.todayUtc();
+        final ReviewGamePick pick = new ReviewGamePick(1L, today, 42L, OffsetDateTime.now());
+        pick.setRoundIndex(1);
+        when(service.generateDailyPicks()).thenReturn(List.of(pick));
+        final Guess current = new Guess(1L, "u1", today, 1, 42L, "1-100", "1-100", 5, OffsetDateTime.now());
+        final Guess stale = new Guess(2L, "u1", today, 1, 99L, "101-1000", "1-100", 0, OffsetDateTime.now());
+        when(guessRepository.findAllForDay("u1", today)).thenReturn(List.of(current, stale));
+
+        final ResponseEntity<?> res = controller.myDay(today.toString(), "u1");
+
+        assertEquals(200, res.getStatusCode().value());
+        final List<ReviewGameStateController.MyGuessDto> body =
+                (List<ReviewGameStateController.MyGuessDto>) res.getBody();
+        assertNotNull(body);
+        assertEquals(1, body.size(), "only the current pick's guess may remain");
         assertEquals(42L, body.getFirst().appId());
     }
 
