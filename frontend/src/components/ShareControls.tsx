@@ -161,10 +161,14 @@ export default function ShareControls(props: {
                 textarea.style.position = 'fixed';
                 textarea.style.left = '-9999px';
                 document.body.appendChild(textarea);
-                textarea.select();
-                const copied = document.execCommand('copy');
-                document.body.removeChild(textarea);
-                return copied;
+                try {
+                    textarea.select();
+                    return document.execCommand('copy');
+                } finally {
+                    // A refused or throwing copy must not leave the off-screen node behind
+                    // (it holds focus in some browsers).
+                    textarea.remove();
+                }
             } catch {
                 return false;
             }
