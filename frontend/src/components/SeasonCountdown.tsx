@@ -32,7 +32,7 @@ export default async function SeasonCountdown() {
                 month: "short",
                 day: "numeric",
                 // endDate is a date-only string, which Date parses as UTC midnight; without a
-                // fixed zone a non-UTC runtime renders the previous day.
+                // fixed zone a UTC-negative runtime renders the previous day.
                 timeZone: "UTC",
             })}
         </Link>
