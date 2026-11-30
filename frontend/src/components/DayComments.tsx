@@ -371,12 +371,12 @@ export function GameLinkPicker(props: {
  * Suggestion dropdown for the @mention autocomplete, anchored below the composer's textarea.
  * Closes on outside-click or Escape.
  */
-function MentionMenu(props: {
+export function MentionMenu(props: {
     id: string;
     candidates: MentionCandidate[];
     onPick: (candidate: MentionCandidate) => void;
     onClose: () => void;
-    /** Control that opened the menu; gets focus back on Escape, which the composer relies on. */
+    /** Element to refocus on Escape when focus was inside the menu (the composer textarea). */
     focusOnClose?: React.RefObject<HTMLElement | null>;
 }): React.ReactElement {
     const {id, candidates, onPick, onClose, focusOnClose} = props;
@@ -393,8 +393,11 @@ function MentionMenu(props: {
             if (event.key === "Escape") {
                 onClose();
                 // The suggestions unmount with the menu; put the caret back in the composer
-                // instead of dropping focus to <body>.
-                focusOnClose?.current?.focus();
+                // instead of dropping focus to <body> — but only when focus was inside the
+                // menu, so Escape elsewhere cannot yank it away from the control in use.
+                if (focusWithinElement(rootRef.current, document.activeElement)) {
+                    focusOnClose?.current?.focus();
+                }
             }
         };
 

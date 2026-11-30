@@ -19,7 +19,7 @@ vi.mock('next/link', () => ({
     ),
 }));
 
-import {CommentBodyText, GameLinkPicker, insertMentionIntoBody, insertMentionReference, isDayComplete, shouldResetComposer} from './DayComments';
+import {CommentBodyText, GameLinkPicker, MentionMenu, insertMentionIntoBody, insertMentionReference, isDayComplete, shouldResetComposer} from './DayComments';
 
 function render(body: string): string {
     return renderToStaticMarkup(<CommentBodyText body={body}/>);
@@ -226,6 +226,52 @@ describe('GameLinkPicker Escape refocus', () => {
         } finally {
             await act(async () => root.unmount());
             container.remove();
+        }
+    });
+});
+
+describe('MentionMenu Escape refocus', () => {
+    (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const candidate = {steamId: 'u1', personaName: 'Alice', avatar: null};
+
+    it('refocuses the composer on Escape from inside, but not from outside', async () => {
+        const composer = document.createElement('textarea');
+        document.body.appendChild(composer);
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        try {
+            await act(async () => root.render(
+                <MentionMenu
+                    id="mention-menu"
+                    candidates={[candidate]}
+                    onPick={() => {}}
+                    onClose={() => {}}
+                    focusOnClose={{current: composer}}
+                />,
+            ));
+
+            const option = container.querySelector<HTMLButtonElement>('.comment-composer__mention-option');
+            if (!option) throw new Error('mention menu did not render');
+
+            // Escape while focus is elsewhere must not yank it into the composer.
+            composer.blur();
+            await act(async () => {
+                document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+            });
+            expect(document.activeElement).not.toBe(composer);
+
+            // Escape from inside the menu restores the composer.
+            await act(async () => option.focus());
+            await act(async () => {
+                document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+            });
+            expect(document.activeElement).toBe(composer);
+        } finally {
+            await act(async () => root.unmount());
+            container.remove();
+            composer.remove();
         }
     });
 });
