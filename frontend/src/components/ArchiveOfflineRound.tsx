@@ -28,13 +28,13 @@ type Props = {
 export function storedSelection(
     stored: {results?: Record<number, {selectedLabel?: string; appId?: number}>} | null,
     roundIndex: number,
-    appId?: number,
+    appId: number,
 ): {selectedLabel: string | null; submitted: boolean} {
     const existing = stored?.results?.[roundIndex];
     // A stored result is only this round's answer when it was recorded for the app the
     // archive is actually serving: picks can be regenerated for the same date, leaving a
     // stale result at the same round index that must not look answered.
-    const belongsToThisPick = appId === undefined || existing?.appId === appId;
+    const belongsToThisPick = existing?.appId === appId;
     return existing?.selectedLabel && belongsToThisPick
         ? {selectedLabel: existing.selectedLabel, submitted: true}
         : {selectedLabel: null, submitted: false};

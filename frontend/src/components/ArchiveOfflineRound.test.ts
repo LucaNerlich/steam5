@@ -3,13 +3,13 @@ import {storedSelection} from './ArchiveOfflineRound';
 
 describe('storedSelection', () => {
     it('restores a submitted round', () => {
-        expect(storedSelection({results: {2: {selectedLabel: '1-13'}}}, 2))
+        expect(storedSelection({results: {2: {selectedLabel: '1-13', appId: 7}}}, 2, 7))
             .toEqual({selectedLabel: '1-13', submitted: true});
     });
 
     it('clears the selection after the shared day is reset', () => {
-        expect(storedSelection(null, 2)).toEqual({selectedLabel: null, submitted: false});
-        expect(storedSelection({results: {}}, 2)).toEqual({selectedLabel: null, submitted: false});
+        expect(storedSelection(null, 2, 7)).toEqual({selectedLabel: null, submitted: false});
+        expect(storedSelection({results: {}}, 2, 7)).toEqual({selectedLabel: null, submitted: false});
     });
 
     it('ignores a result stored for a different app at the same round', () => {
