@@ -24,6 +24,12 @@ public class JsonHttpClient {
             // message is logged by every caller.
             throw new IOException("Empty response body for url=" + SteamHttpClient.sanitizeUrl(url));
         }
+        // A redirect to an HTML page (a retired endpoint, a block page) otherwise
+        // surfaces as a cryptic Jackson "Unexpected character '<'" error.
+        if (body.stripLeading().startsWith("<")) {
+            throw new IOException("Steam returned HTML instead of JSON for url="
+                    + SteamHttpClient.sanitizeUrl(url));
+        }
         return objectMapper.readTree(body);
     }
 }

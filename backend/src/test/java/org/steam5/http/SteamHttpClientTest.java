@@ -119,6 +119,33 @@ class SteamHttpClientTest {
     }
 
     @Test
+    void alreadyEncodedQueryValuesAreNotEncodedTwice() throws Exception {
+        final AtomicInteger calls = new AtomicInteger();
+        final String[] rawQuery = new String[1];
+        final HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/json", exchange -> {
+            calls.incrementAndGet();
+            rawQuery[0] = exchange.getRequestURI().getRawQuery();
+            final byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            final String url = "http://127.0.0.1:" + server.getAddress().getPort()
+                    + "/json?input_json=%7B%22appid%22%3A1%7D&key=secret";
+            client().get(url);
+            assertEquals(1, calls.get());
+            assertEquals("input_json=%7B%22appid%22%3A1%7D&key=secret", rawQuery[0],
+                    "JSON values must reach Steam with their original percent-encoding");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void transportFailureStillRetriesAndMapsTo599() throws Exception {
         final int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {

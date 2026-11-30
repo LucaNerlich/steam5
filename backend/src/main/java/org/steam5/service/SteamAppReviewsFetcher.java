@@ -106,6 +106,28 @@ public class SteamAppReviewsFetcher implements Fetcher {
         log.info("Reviews ingestion finished. processed={} batchLimit={} starting_after={}", processed, batchLimit, effectiveLastAppId);
     }
 
+    /**
+     * Builds the GetAppReviews request. The replacement for the retired
+     * {@code store.steampowered.com/appreviews/<appid>?json=1} endpoint takes its
+     * filters as a JSON {@code input_json} parameter.
+     */
+    static String reviewsUrl(String apiKey, long appId) {
+        final String inputJson = "{\"appid\":" + appId
+                + ",\"filter\":1"          // Recent, so totals are not narrowed by day_range
+                + ",\"languages\":[\"all\"]"
+                + ",\"num_per_page\":1"    // The totals ride on the first page; skip the rest
+                + ",\"purchase_type\":1"   // All purchases
+                + ",\"review_type\":0"     // All reviews, which is what populates the totals
+                + ",\"filter_offtopic_activity\":false}";
+        final UriComponentsBuilder builder = UriComponentsBuilder
+                .fromUriString("https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/")
+                .queryParam("input_json", inputJson);
+        if (apiKey != null && !apiKey.isBlank()) {
+            builder.queryParam("key", apiKey);
+        }
+        return builder.build().encode().toUriString();
+    }
+
     public boolean fetchForAppId(Long appId) throws IOException {
         return fetchForAppId(appId, true);
     }
@@ -118,22 +140,15 @@ public class SteamAppReviewsFetcher implements Fetcher {
      * @return true if the API response was successful and data was persisted, false otherwise
      */
     public boolean fetchForAppId(Long appId, boolean clearReviewGameAggregates) throws IOException {
-        final String url = UriComponentsBuilder.fromUriString("https://store.steampowered.com/appreviews/" + appId)
-                .queryParam("json", 1)
-                .queryParam("num_per_page", 0) //  don't fetch actual review details
-                .queryParam("language", "all")
-                .queryParam("purchase_type", "all")
-                .queryParam("key", properties.getApiKey())
-                .build(true)
-                .toUriString();
-
-        final JsonNode root = jsonHttpClient.getJson(url);
-        if (root.path("success").asInt(0) != 1) {
-            log.error("Reviews API returned non-success for appId {}", appId);
+        final JsonNode response = jsonHttpClient.getJson(reviewsUrl(properties.getApiKey(), appId)).path("response");
+        final JsonNode summary = response.path("query_summary");
+        // The Web API wraps the result in "response" and has no success flag; the
+        // query_summary totals only appear on the first page of an All-review query.
+        if (!summary.path("total_positive").isNumber() || !summary.path("total_negative").isNumber()) {
+            log.error("Reviews API response for appId {} is missing query_summary totals", appId);
             return false;
         }
 
-        final JsonNode summary = root.path("query_summary");
         int totalPositive = summary.path("total_positive").asInt(0);
         int totalNegative = summary.path("total_negative").asInt(0);
 

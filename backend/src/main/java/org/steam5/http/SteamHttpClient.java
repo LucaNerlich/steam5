@@ -17,6 +17,7 @@ import org.steam5.config.SteamAppsConfig;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 @Slf4j
@@ -74,6 +75,7 @@ public class SteamHttpClient {
     private static String endpointTag(String url) {
         if (url == null) return "other";
         if (url.contains("/api/appdetails")) return "appDetails";
+        if (url.contains("/IUserReviewsService/GetAppReviews")) return "appReviews";
         if (url.contains("/appreviews/")) return "appReviews";
         if (url.contains("GetAppList")) return "appList";
         if (url.contains("/openid/")) return "openid";
@@ -162,7 +164,9 @@ public class SteamHttpClient {
      * as well because a chunked response declares no length.</p>
      */
     private String readBodyBounded(final String url) {
-        return restTemplate.execute(url, HttpMethod.GET, null, response -> {
+        // The URI overload skips the template handler's second encoding pass: JSON
+        // values in input_json are already percent-encoded and must reach Steam intact.
+        return restTemplate.execute(URI.create(url), HttpMethod.GET, null, response -> {
             final HttpStatusCode status = response.getStatusCode();
             if (!status.is2xxSuccessful()) {
                 // The error handler never throws, so every non-2xx response reaches here; reject
