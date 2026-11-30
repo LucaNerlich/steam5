@@ -587,7 +587,7 @@ public class ReviewGameStateController {
         // month and a future one (which returns an empty list) must revalidate daily, or a
         // crawler can pin "no games yet" for that URL for a year.
         final String cacheControl = isHistoricalMonth(ym, GameDate.todayUtc())
-                ? "public, max-age=31536000, immutable"
+                ? CACHE_HISTORICAL
                 : "public, s-maxage=86400, max-age=3600";
         final String etag = weakEtagForStringLists(
                 out.stream()
