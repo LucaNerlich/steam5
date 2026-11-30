@@ -58,6 +58,7 @@ public class SteamAppDetail {
             joinColumns = @JoinColumn(name = "app_id"),
             inverseJoinColumns = @JoinColumn(name = "developer_id")
     )
+    @OrderBy("id")
     private Set<Developer> developers = new HashSet<>();
 
     @ManyToMany
@@ -66,6 +67,7 @@ public class SteamAppDetail {
             joinColumns = @JoinColumn(name = "app_id"),
             inverseJoinColumns = @JoinColumn(name = "publisher_id")
     )
+    @OrderBy("id")
     private Set<Publisher> publisher = new HashSet<>();
 
     @ManyToMany
@@ -74,6 +76,7 @@ public class SteamAppDetail {
             joinColumns = @JoinColumn(name = "app_id"),
             inverseJoinColumns = @JoinColumn(name = "category_id")
     )
+    @OrderBy("id")
     private Set<Category> categories = new HashSet<>();
 
     private boolean isWindows;
@@ -86,12 +89,15 @@ public class SteamAppDetail {
             joinColumns = @JoinColumn(name = "app_id"),
             inverseJoinColumns = @JoinColumn(name = "genre_id")
     )
+    @OrderBy("id")
     private Set<Genre> genres = new HashSet<>();
 
     @OneToMany(mappedBy = "appId", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
     private Set<Screenshot> screenshots = new HashSet<>();
 
     @OneToMany(mappedBy = "appId", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
     private Set<Movie> movies = new HashSet<>();
 
     // mapped by field -> "total"
