@@ -1,4 +1,4 @@
-import {NextRequest, NextResponse} from "next/server";
+import {NextRequest} from "next/server";
 import {proxyCommentMutation} from "@/lib/commentMutation";
 
 
@@ -13,9 +13,9 @@ export async function POST(
     {params}: { params: Promise<{ commentId: string }> },
 ) {
     const {commentId} = await params;
-    // The helper owns the whole gate order — origin, then auth, then the lazy body parse —
-    // so an unauthenticated caller cannot force req.json() to buffer anything, and the
-    // sanitized missing-auth log lives in one place.
+    // The helper owns the whole gate order — origin, then the session cookie, then the lazy
+    // body parse — so a request without a cookie never reads the body, and the sanitized
+    // missing-auth log lives in one place.
     return proxyCommentMutation(req, {
         route: "comments/reactions",
         path: `/api/review-game/comments/${encodeURIComponent(commentId)}/reactions`,

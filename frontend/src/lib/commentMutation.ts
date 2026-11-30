@@ -12,8 +12,6 @@ export interface CommentMutationOptions {
     path: string;
     commentId: string;
     errorMessage: string;
-    /** JSON body; omit for a body-less POST. */
-    body?: unknown;
     /**
      * Lazy body reader for routes whose request body must not be consumed before the origin
      * and auth gates run. Returning a rejected promise is answered with 400.
@@ -36,7 +34,7 @@ export async function proxyCommentMutation(req: NextRequest, options: CommentMut
     }
     const auth = bearerAuthHeaders(token);
     if (!auth) return NextResponse.json({error: "Backend origin not allowed"}, {status: 503, headers: NO_STORE});
-    let body = options.body;
+    let body: unknown;
     if (options.parseBody) {
         try {
             body = await options.parseBody();
