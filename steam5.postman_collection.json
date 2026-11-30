@@ -804,26 +804,14 @@
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "https://store.steampowered.com/appreviews/{{appId}}?json=1&num_per_page=0&language=all&purchase_type=all&key={{apikey}}",
+							"raw": "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json={\"appid\":{{appId}},\"filter\":1,\"languages\":[\"all\"],\"num_per_page\":1,\"purchase_type\":1,\"review_type\":0,\"filter_offtopic_activity\":false}&key={{apikey}}",
 							"protocol": "https",
-							"host": ["store", "steampowered", "com"],
-							"path": ["appreviews", "{{appId}}"],
+							"host": ["api", "steampowered", "com"],
+							"path": ["IUserReviewsService", "GetAppReviews", "v1", ""],
 							"query": [
 								{
-									"key": "json",
-									"value": "1"
-								},
-								{
-									"key": "num_per_page",
-									"value": "0"
-								},
-								{
-									"key": "language",
-									"value": "all"
-								},
-								{
-									"key": "purchase_type",
-									"value": "all"
+									"key": "input_json",
+									"value": "{\"appid\":{{appId}},\"filter\":1,\"languages\":[\"all\"],\"num_per_page\":1,\"purchase_type\":1,\"review_type\":0,\"filter_offtopic_activity\":false}"
 								},
 								{
 									"key": "key",
