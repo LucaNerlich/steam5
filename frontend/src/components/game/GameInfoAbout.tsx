@@ -67,7 +67,9 @@ function parseAboutHtml(html: string): ReturnType<typeof parse> {
             const el: Element = node;
             if (el.name === "img") {
                 const srcRaw = el.attribs?.src || "";
-                if (!srcRaw) return undefined;
+                // Returning undefined falls back to the default renderer, which re-emits the
+                // tag with every publisher attribute; drop the node instead.
+                if (!srcRaw) return <></>;
                 // The img branch used to skip the allowlist every other URL attribute goes
                 // through, so a non-http(s) scheme reached next/image as an empty src.
                 // undefined would fall back to the default renderer, so drop the node.
