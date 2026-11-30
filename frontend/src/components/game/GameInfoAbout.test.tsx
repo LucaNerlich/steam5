@@ -15,4 +15,35 @@ describe('GameInfoAbout', () => {
         expect(html).not.toContain('<script');
         expect(html).not.toContain('<style');
     });
+
+    it('drops an img with no src instead of re-emitting its attributes', () => {
+        // `undefined` from replace means "render it normally", which skips the allowlist.
+        const html = renderToStaticMarkup(
+            <GameInfoAbout html={'<p>Hi</p><img alt="x" style="position:fixed;inset:0" data-x="1"/>'}/>,
+        );
+
+        expect(html).not.toContain('<img');
+        expect(html).not.toContain('data-x');
+        expect(html).toContain('<p>Hi</p>');
+    });
+
+    it('drops an img whose src is not http(s)', () => {
+        // The img branch used to skip isSafeUrl; a data: URL still renders when the allowlist
+        // is removed, which the ftp:// case did not prove.
+        const html = renderToStaticMarkup(
+            <GameInfoAbout html={'<p>Hi</p><img src="data:image/svg+xml,<svg onload=alert(1)>" alt="x"/>'}/>,
+        );
+
+        expect(html).not.toContain('<img');
+        expect(html).toContain('<p>Hi</p>');
+    });
+
+    it('drops an img whose scheme is not lower-case', () => {
+        // isSafeUrl lowercases the scheme; normalizeToHttps does not, and returned "".
+        const html = renderToStaticMarkup(
+            <GameInfoAbout html={'<p>Hi</p><img src="HTTPS://cdn.example/x.png" alt="x"/>'}/>,
+        );
+
+        expect(html).not.toContain('<img');
+    });
 });
