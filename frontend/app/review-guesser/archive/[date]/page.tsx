@@ -45,7 +45,10 @@ export async function loadAnswers(date: string): Promise<Record<number, {
     const res = await fetch(`${backend}/api/review-game/day/${encodeURIComponent(date)}/answers`, {
         signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
         headers: {'accept': 'application/json'},
-        next: {revalidate: 31536000},
+        // An answers payload can be a bad 200 (misrouted proxy, maintenance page); Next caches
+        // any 200 for this window, so keep it short enough that the day heals on the next
+        // regeneration instead of 500-ing for a year.
+        next: {revalidate: 3600},
     });
     // Only "this day has no answers" may render the offline-unavailable UI; an outage or a
     // malformed payload must reach the error boundary so it is never baked into the cached page

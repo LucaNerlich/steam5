@@ -31,6 +31,17 @@ describe('archive/season loaders distinguish missing from unavailable', () => {
         expect(page.revalidate).toBeLessThanOrEqual(3600);
     });
 
+    it('revalidates the answers payload hourly so a bad 200 heals', {timeout: 20000}, async () => {
+        const {loadAnswers} = await import('../../app/review-guesser/archive/[date]/page');
+        const fetchMock = vi.fn(async () => new Response('[]', {status: 200}));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await loadAnswers('2026-01-01');
+
+        const init = fetchMock.mock.calls[0]?.[1] as { next?: { revalidate?: number } } | undefined;
+        expect(init?.next?.revalidate ?? Infinity).toBeLessThanOrEqual(3600);
+    });
+
     it('answers {} only for an absent day and throws on a real failure', {timeout: 20000}, async () => {
         // The throw is the whole fix: a swallowed 5xx used to be baked into the page cache.
         const {loadAnswers} = await import('../../app/review-guesser/archive/[date]/page');
