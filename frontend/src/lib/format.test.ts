@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {formatDate, formatPrice, formatRelativeTime, ordinal, placementTier} from './format';
+import {archiveHref, formatDate, formatPrice, formatRelativeTime, ordinal, placementTier} from './format';
 
 describe('ordinal', () => {
     it('uses st/nd/rd/th for the common cases', () => {
@@ -108,5 +108,20 @@ describe('formatPrice', () => {
 
     it('falls back to a plain amount for an invalid currency code', () => {
         expect(formatPrice(500, 'NOT_A_CURRENCY', 'en-US')).toBe('5.00 NOT_A_CURRENCY');
+    });
+});
+
+describe('archiveHref', () => {
+    it('refuses the day the archive route rejects', () => {
+        expect(archiveHref('2026-11-30', '2026-11-30')).toBeNull();
+        expect(archiveHref('2026-12-01', '2026-11-30')).toBeNull();
+    });
+
+    it('links a finished day', () => {
+        expect(archiveHref('2026-11-29', '2026-11-30')).toBe('/review-guesser/archive/2026-11-29');
+    });
+
+    it('ignores a missing date', () => {
+        expect(archiveHref(null, '2026-11-30')).toBeNull();
     });
 });

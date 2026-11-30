@@ -4,6 +4,7 @@ import "@/styles/components/leaderboard.css";
 import Link from "next/link";
 import useSWR from "swr";
 import {formatDeception, formatMostMissed, HardestGame} from "@/lib/hardestGames";
+import {archiveHref} from "@/lib/format";
 import {fetchRefreshedJson, formatRefreshedAt} from "@/lib/leaderboard";
 
 const ENDPOINT = "/api/stats/game/hardest";
@@ -56,7 +57,9 @@ export default function HardestGamesTable(props: {
                     </tr>
                     </thead>
                     <tbody>
-                    {data.map((game, i) => (
+                    {data.map((game, i) => {
+                    const archive = archiveHref(game.latestPickDate);
+                    return (
                         <tr key={game.appId}>
                             <td className="num">{i + 1}</td>
                             <td>
@@ -82,9 +85,11 @@ export default function HardestGamesTable(props: {
                                         Steam ↗
                                     </a>
                                     {" · "}
-                                    <Link href={`/review-guesser/archive/${game.latestPickDate}`} prefetch={false}>
-                                        Archive
-                                    </Link>
+                                    {archive && (
+                                        <Link href={archive} prefetch={false}>
+                                            Archive
+                                        </Link>
+                                    )}
                                 </span>
                             </td>
                             <td className="num">{game.avgScore.toFixed(1)} / 5</td>
@@ -92,7 +97,8 @@ export default function HardestGamesTable(props: {
                             <td>{formatDeception(game)}</td>
                             <td>{formatMostMissed(game)}</td>
                         </tr>
-                    ))}
+                    );
+                })}
                     </tbody>
                 </table>
             </div>

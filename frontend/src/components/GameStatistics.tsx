@@ -1,6 +1,6 @@
 'use client';
 
-import {formatDate} from '@/lib/format';
+import {archiveHref, formatDate} from '@/lib/format';
 import Link from 'next/link';
 import useSWR from 'swr';
 import '@/styles/components/game-statistics.css';
@@ -46,9 +46,6 @@ export default function GameStatistics() {
     const loading = statsLoading || picksLoading;
     // The archive route 404s today's date, so never link a day that has not ended;
     // /stats/game derives these dates from picks and can return today's.
-    const today = new Date().toISOString().slice(0, 10);
-    const archiveHref = (date: string | null | undefined) =>
-        date && date < today ? `/review-guesser/archive/${date}` : null;
 
     if (loading) {
         return (
