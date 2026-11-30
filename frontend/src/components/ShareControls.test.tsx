@@ -1,4 +1,7 @@
-import {describe, expect, it, vi} from 'vitest';
+// @vitest-environment happy-dom
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {act} from 'react';
+import {createRoot} from 'react-dom/client';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ShareControls from './ShareControls';
 import type {RoundResult} from '@/lib/storage';
@@ -40,7 +43,8 @@ describe('ShareControls share block markup', () => {
         expect(html).toContain('<div class="share-inline">');
         expect(html).toContain('data-umami-event="share-results"');
         expect(html).toContain('Share Results');
-        expect(html).toMatch(/share-copied[^>]*>Copied</);
+        // The idle live region is empty so assistive tech does not announce a stale "Copied".
+        expect(html).toMatch(/share-copied[^>]*><\/span>/);
     });
 
     it('renders the share button for a complete authoritative map', () => {
@@ -94,5 +98,52 @@ describe('ShareControls share block markup', () => {
         );
 
         expect(html).not.toContain('review-round__share');
+    });
+});
+
+describe('ShareControls copy feedback', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        delete (document as {execCommand?: unknown}).execCommand;
+    });
+
+    const renderAndClick = async () => {
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        await act(async () => root.render(
+            <ShareControls
+                buckets={['Positive', 'Mixed', 'Negative']}
+                gameDate={gameWeek}
+                totalRounds={1}
+                latestRound={1}
+                latest={result}
+                results={{1: result}}
+            />,
+        ));
+        // SWR resolves the names fetch on a later tick; the button is disabled until then.
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+        const button = [...container.querySelectorAll('button')]
+            .find((entry) => entry.textContent?.includes('Share Results')) as HTMLButtonElement;
+        await act(async () => button.click());
+        const text = container.textContent ?? '';
+        await act(async () => root.unmount());
+        container.remove();
+        return text;
+    };
+
+    it('reports Copy failed when the fallback refuses the copy', async () => {
+        Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true});
+        (document as {execCommand?: unknown}).execCommand = vi.fn(() => false);
+
+        expect(await renderAndClick()).toContain('Copy failed');
+        expect(document.querySelectorAll('textarea').length).toBe(0);
+    });
+
+    it('reports Copied when the fallback succeeds', async () => {
+        Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true});
+        (document as {execCommand?: unknown}).execCommand = vi.fn(() => true);
+
+        expect(await renderAndClick()).toContain('Copied');
     });
 });

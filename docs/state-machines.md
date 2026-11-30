@@ -63,8 +63,8 @@ transitions to guard.
 
 Deliberately **not** state machines: `IngestState` (monotonic cursor),
 `LeaderboardRefreshState` (last-refresh checkpoint), rate limiters (fixed
-window), table sort state, theme/font preferences, and one-shot feedback flags
-(the "Copied" label in `ShareControls`).
+window), table sort state, theme/font preferences, and transient copy feedback
+(`idle → copied | failed → idle` in `ShareControls`, self-contained).
 
 ## The two machines that are now explicit
 
