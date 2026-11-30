@@ -45,7 +45,7 @@ export default function GameStatistics() {
     const {data: stats, isLoading: statsLoading, error: statsError} = useSWR<GameStatisticsData>(
         '/api/stats/game', jsonFetcher, {revalidateOnFocus: false}
     );
-    const {data: picksData, isLoading: picksLoading} = useSWR<{totalPicks: number} | null>(
+    const {data: picksData} = useSWR<{totalPicks: number} | null>(
         `${BACKEND_ORIGIN}/api/metrics/picks/summary`, optionalFetcher, {revalidateOnFocus: false}
     );
     const totalRounds = picksData?.totalPicks ?? null;
