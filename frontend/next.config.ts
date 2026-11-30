@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
     },
     reactCompiler: true,
     experimental: {
+        // Records that this app was upgraded for a published Next.js security advisory.
+        agentUpgrade: 'security',
         turbopackFileSystemCacheForDev: true,
         turbopackRustReactCompiler: true,
     },
