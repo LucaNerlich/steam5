@@ -57,12 +57,15 @@ export function resolveMovieSource(movie: SteamMovie): {
 // component/effect body (the React Compiler can't optimize them there).
 let dashModulePromise: Promise<any> | null = null;
 
-const loadDashModule = (): Promise<any> => {
+export const loadDashModule = (): Promise<any> => {
     if (dashModulePromise) return dashModulePromise;
     dashModulePromise = import("dashjs")
         .then((mod) => mod ?? null)
         .catch((err) => {
             console.error("Failed to load dash.js", err);
+            // Never cache the failure: one flaky chunk load used to disable DASH playback
+            // for the rest of the page session, even after connectivity returned.
+            dashModulePromise = null;
             return null;
         });
     return dashModulePromise;
