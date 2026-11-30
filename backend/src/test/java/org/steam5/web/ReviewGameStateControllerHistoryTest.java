@@ -41,7 +41,8 @@ class ReviewGameStateControllerHistoryTest {
                 mock(SteamAppReviewsRepository.class),
                 pickRepository,
                 mock(Scheduler.class),
-                mock(MeterRegistry.class));
+                mock(MeterRegistry.class),
+                new tools.jackson.databind.ObjectMapper());
 
         final LocalDate day = GameDate.todayUtc().minusDays(1);
         when(pickRepository.findByPickDateBetween(any(), any())).thenReturn(List.of(

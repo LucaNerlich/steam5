@@ -121,11 +121,17 @@ describe('ShareControls copy feedback', () => {
                 results={{1: result}}
             />,
         ));
-        // SWR resolves the names fetch on a later tick; the button is disabled until then.
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-        const button = [...container.querySelectorAll('button')]
-            .find((entry) => entry.textContent?.includes('Share Results')) as HTMLButtonElement;
-        await act(async () => button.click());
+        // SWR resolves the names fetch on a later tick; wait for the button to be enabled
+        // rather than sleeping a fixed amount that a loaded worker can outrun.
+        let button: HTMLButtonElement | undefined;
+        for (let attempt = 0; attempt < 100 && !button; attempt++) {
+            await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+            const candidate = [...container.querySelectorAll('button')]
+                .find((entry) => entry.textContent?.includes('Share Results')) as HTMLButtonElement | undefined;
+            if (candidate && !candidate.disabled) button = candidate;
+        }
+        if (!button) throw new Error('share button did not become enabled');
+        await act(async () => button!.click());
         const text = container.textContent ?? '';
         await act(async () => root.unmount());
         container.remove();
