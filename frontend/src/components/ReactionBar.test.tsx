@@ -224,6 +224,7 @@ describe('ReactionBar success refocus', () => {
         } finally {
             await act(async () => root.unmount());
             container.remove();
+            vi.unstubAllGlobals();
         }
     });
 });
