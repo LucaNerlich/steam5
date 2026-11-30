@@ -57,7 +57,7 @@ export function resolveMovieSource(movie: SteamMovie): {
 // component/effect body (the React Compiler can't optimize them there).
 let dashModulePromise: Promise<any> | null = null;
 
-const loadDashModule = (): Promise<any> => {
+export const loadDashModule = (): Promise<any> => {
     if (dashModulePromise) return dashModulePromise;
     dashModulePromise = import("dashjs")
         .then((mod) => mod ?? null)
