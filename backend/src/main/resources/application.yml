@@ -178,6 +178,10 @@ jobs:
     enabled: ${JOB_LEADERBOARD_REFRESH_HARDEST_GAMES:true}
   leaderboard-refresh-perfect-days:
     enabled: ${JOB_LEADERBOARD_REFRESH_PERFECT_DAYS:true}
+  year-rewind:
+    # Yearly Dec 1 UTC materializer; backfill-on-startup catches existing frozen windows once.
+    enabled: ${JOB_YEAR_REWIND:true}
+    backfill-on-startup: ${JOB_YEAR_REWIND_BACKFILL_ON_STARTUP:true}
 
 app:
   leaderboard-mv:

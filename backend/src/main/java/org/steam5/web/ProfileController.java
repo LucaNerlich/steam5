@@ -15,6 +15,7 @@ import org.steam5.repository.UserRepository;
 import org.steam5.repository.SteamAppIndexRepository;
 import org.steam5.service.PlayerSpotlightService;
 import org.steam5.service.SeasonService;
+import org.steam5.service.YearRewindService;
 
 import java.time.LocalDate;
 import java.util.Comparator;
@@ -34,6 +35,7 @@ public class ProfileController {
     private final SteamAppIndexRepository appIndexRepository;
     private final SeasonService seasonService;
     private final PlayerSpotlightService playerSpotlightService;
+    private final YearRewindService yearRewindService;
 
     @GetMapping("/{steamId}")
     public ResponseEntity<?> getProfile(@PathVariable("steamId") String steamId) {
@@ -161,6 +163,31 @@ public class ProfileController {
         return ResponseEntity.ok()
                 .header("Cache-Control", "public, s-maxage=300, max-age=60")
                 .body(out);
+    }
+
+    @GetMapping("/{steamId}/rewind")
+    public ResponseEntity<?> listRewindYears(@PathVariable("steamId") String steamId) {
+        return yearRewindService.listYears(steamId)
+                .map(body -> ResponseEntity.ok()
+                        .header("Cache-Control", "public, s-maxage=3600, max-age=300")
+                        .body(body))
+                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "not_found")));
+    }
+
+    @GetMapping("/{steamId}/rewind/{year}")
+    public ResponseEntity<?> getRewindYear(@PathVariable("steamId") String steamId,
+                                           @PathVariable("year") int year) {
+        return yearRewindService.getYear(steamId, year)
+                .map(body -> {
+                    final boolean available = Boolean.TRUE.equals(body.get("available"));
+                    final String cache = available
+                            ? "public, s-maxage=86400, max-age=3600"
+                            : "public, s-maxage=300, max-age=60";
+                    return ResponseEntity.ok()
+                            .header("Cache-Control", cache)
+                            .body(body);
+                })
+                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "not_found")));
     }
 
 }

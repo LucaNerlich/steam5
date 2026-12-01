@@ -13,4 +13,8 @@ public interface PlayerSpotlightRepository extends JpaRepository<PlayerSpotlight
 
     /** Spotlights in a date range, used to look up which insight types were recently featured. */
     List<PlayerSpotlight> findByGameDateBetween(LocalDate start, LocalDate end);
+
+    /** Spotlights for one player inside a half-open date window {@code [start, end)}. */
+    List<PlayerSpotlight> findBySteamIdAndGameDateGreaterThanEqualAndGameDateLessThanOrderByGameDateDesc(
+            String steamId, LocalDate startInclusive, LocalDate endExclusive);
 }

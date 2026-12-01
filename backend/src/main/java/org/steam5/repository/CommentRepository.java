@@ -34,4 +34,34 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Comment c where c.id = :id")
     Optional<Comment> findByIdForUpdate(@Param("id") Long id);
+
+    interface AuthorCommentRow {
+        Long getCommentId();
+        LocalDate getGameDate();
+        String getBody();
+        Long getReactionCount();
+    }
+
+    /**
+     * Author's unarchived comments inside {@code [startInclusive, endExclusive)}, newest first.
+     * Used only when materializing year rewinds (job-time snapshot).
+     */
+    @Query(value = """
+            SELECT c.id AS "commentId",
+                   c.game_date AS "gameDate",
+                   c.body AS "body",
+                   COUNT(r.id) AS "reactionCount"
+            FROM comments c
+            LEFT JOIN comment_reactions r ON r.comment_id = c.id
+            WHERE c.steam_id = :steamId
+              AND c.archived = false
+              AND c.game_date >= cast(:startInclusive as date)
+              AND c.game_date < cast(:endExclusive as date)
+            GROUP BY c.id, c.game_date, c.body, c.created_at
+            ORDER BY c.game_date DESC, c.created_at DESC, c.id DESC
+            """, nativeQuery = true)
+    List<AuthorCommentRow> findCommentsForAuthorInRange(
+            @Param("steamId") String steamId,
+            @Param("startInclusive") LocalDate startInclusive,
+            @Param("endExclusive") LocalDate endExclusive);
 }
