@@ -191,7 +191,7 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                         </section>
 
                         <section className="year-rewind__slide" aria-labelledby="yr-awards">
-                            <h2 id="yr-awards">Season hardware</h2>
+                            <h2 id="yr-awards">Season highlights</h2>
                             {(data.awards?.length ?? 0) === 0 ? (
                                 <p>No season awards overlapped this window.</p>
                             ) : (
