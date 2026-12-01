@@ -801,4 +801,21 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
     int findLongestStreakForUserInRange(@Param("steamId") String steamId,
                                         @Param("startInclusive") LocalDate startInclusive,
                                         @Param("endExclusive") LocalDate endExclusive);
+
+    /**
+     * Steam IDs with at least {@code minRounds} guesses inside
+     * {@code [startInclusive, endExclusive)}. Used by the year-rewind materializer.
+     */
+    @Query(value = """
+            SELECT g.steam_id
+            FROM guesses g
+            WHERE g.game_date >= cast(:startInclusive as date)
+              AND g.game_date < cast(:endExclusive as date)
+            GROUP BY g.steam_id
+            HAVING COUNT(*) >= :minRounds
+            ORDER BY g.steam_id ASC
+            """, nativeQuery = true)
+    List<String> findEligibleSteamIdsInRange(@Param("startInclusive") LocalDate startInclusive,
+                                             @Param("endExclusive") LocalDate endExclusive,
+                                             @Param("minRounds") int minRounds);
 }

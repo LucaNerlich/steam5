@@ -1,6 +1,7 @@
 package org.steam5.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.steam5.domain.GameDate;
@@ -8,13 +9,18 @@ import org.steam5.domain.Guess;
 import org.steam5.domain.SeasonAwardResult;
 import org.steam5.domain.SteamAppIndex;
 import org.steam5.domain.User;
+import org.steam5.domain.YearRewindSnapshot;
 import org.steam5.domain.YearRewindWindow;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.PlayerSpotlightRepository;
 import org.steam5.repository.SteamAppIndexRepository;
 import org.steam5.repository.UserRepository;
+import org.steam5.repository.YearRewindSnapshotRepository;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -22,16 +28,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+/**
+ * Public rewind reads are snapshot-only. Computation runs exclusively through
+ * {@link #materializeFrozenWindows()} / {@link #materializeYear(int)} (Quartz job).
+ */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class YearRewindService {
+
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final UserRepository userRepository;
     private final GuessRepository guessRepository;
     private final SteamAppIndexRepository appIndexRepository;
     private final SeasonService seasonService;
     private final PlayerSpotlightRepository playerSpotlightRepository;
+    private final YearRewindSnapshotRepository snapshotRepository;
+    private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
     public Optional<Map<String, Object>> listYears(final String steamId) {
@@ -40,11 +57,16 @@ public class YearRewindService {
             return Optional.empty();
         }
         final LocalDate today = GameDate.todayUtc();
+        final List<YearRewindWindow> windows = YearRewindWindow.frozenWindows(today);
+        final Set<Integer> yearLabels = windows.stream().map(YearRewindWindow::year).collect(Collectors.toSet());
+        final Map<Integer, YearRewindSnapshot> byYear = snapshotRepository.findBySteamIdAndYearIn(steamId, yearLabels)
+                .stream()
+                .collect(Collectors.toMap(YearRewindSnapshot::getYear, s -> s, (a, b) -> a));
+
         final List<Map<String, Object>> years = new ArrayList<>();
-        for (final YearRewindWindow window : YearRewindWindow.frozenWindows(today)) {
-            final long rounds = guessRepository.countRoundsForUserInRange(
-                    steamId, window.startInclusive(), window.endExclusive());
-            years.add(yearSummary(steamId, window, rounds));
+        for (final YearRewindWindow window : windows) {
+            final YearRewindSnapshot snap = byYear.get(window.year());
+            years.add(yearSummary(steamId, window, snap));
         }
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("steamId", steamId);
@@ -55,6 +77,9 @@ public class YearRewindService {
         return Optional.of(out);
     }
 
+    /**
+     * Serves a stored snapshot only. Never computes on request.
+     */
     @Transactional(readOnly = true)
     public Optional<Map<String, Object>> getYear(final String steamId, final int year) {
         final User user = userRepository.findById(steamId).orElse(null);
@@ -77,34 +102,123 @@ public class YearRewindService {
             return Optional.of(unavailable(user, year, "year_not_frozen"));
         }
 
+        final Optional<YearRewindSnapshot> snap = snapshotRepository.findBySteamIdAndYear(steamId, year);
+        if (snap.isEmpty()) {
+            // Frozen window, but the job has not stored a snapshot (ineligible or still pending).
+            final Map<String, Object> pending = basePayload(user, window);
+            pending.put("available", true);
+            pending.put("reason", "not_ready");
+            pending.put("eligibility", Map.of(
+                    "rounds", 0,
+                    "minRounds", YearRewindWindow.MIN_ROUNDS,
+                    "eligible", false
+            ));
+            pending.put("awards", List.of());
+            pending.put("spotlights", List.of());
+            return Optional.of(pending);
+        }
+
+        try {
+            final Map<String, Object> payload = objectMapper.readValue(snap.get().getPayload(), MAP_TYPE);
+            // Keep share path current even if steamId casing/path conventions change later.
+            payload.put("share", Map.of(
+                    "path", "/profile/" + steamId + "/rewind/" + year,
+                    "ogVariant", "rewind"
+            ));
+            return Optional.of(payload);
+        } catch (RuntimeException ex) {
+            log.error("Failed to deserialize year rewind snapshot for {} / {}", steamId, year, ex);
+            return Optional.of(unavailable(user, year, "not_ready"));
+        }
+    }
+
+    /**
+     * Idempotent: materializes missing snapshots for every currently frozen year window.
+     * Used by the yearly Quartz job and the one-shot startup backfill.
+     */
+    @Transactional
+    public MaterializeResult materializeFrozenWindows() {
+        final LocalDate today = GameDate.todayUtc();
+        int created = 0;
+        int skipped = 0;
+        for (final YearRewindWindow window : YearRewindWindow.frozenWindows(today)) {
+            final MaterializeResult part = materializeYear(window.year());
+            created += part.created();
+            skipped += part.skipped();
+        }
+        return new MaterializeResult(created, skipped);
+    }
+
+    /**
+     * Computes and stores snapshots for eligible players in {@code year} who do not
+     * already have a row. Existing snapshots are never overwritten.
+     */
+    @Transactional
+    public MaterializeResult materializeYear(final int year) {
+        final YearRewindWindow window = YearRewindWindow.of(year);
+        final LocalDate today = GameDate.todayUtc();
+        if (!window.isFrozen(today)) {
+            log.info("Skipping year rewind materialize for {}: window not frozen yet", year);
+            return new MaterializeResult(0, 0);
+        }
+
+        final List<String> eligible = guessRepository.findEligibleSteamIdsInRange(
+                window.startInclusive(), window.endExclusive(), YearRewindWindow.MIN_ROUNDS);
+        int created = 0;
+        int skipped = 0;
+        for (final String steamId : eligible) {
+            if (snapshotRepository.existsBySteamIdAndYear(steamId, year)) {
+                skipped++;
+                continue;
+            }
+            final User user = userRepository.findById(steamId).orElse(null);
+            if (user == null) {
+                skipped++;
+                continue;
+            }
+            final Map<String, Object> payload = computeEligiblePayload(user, window);
+            if (payload == null) {
+                skipped++;
+                continue;
+            }
+            final long rounds = ((Number) ((Map<?, ?>) payload.get("eligibility")).get("rounds")).longValue();
+            final String json = objectMapper.writeValueAsString(payload);
+            final YearRewindSnapshot snap = new YearRewindSnapshot(
+                    steamId,
+                    year,
+                    rounds,
+                    json,
+                    OffsetDateTime.now()
+            );
+            snapshotRepository.save(snap);
+            created++;
+        }
+        log.info("Year rewind materialize year={}: created={}, skippedExistingOrMissing={}", year, created, skipped);
+        return new MaterializeResult(created, skipped);
+    }
+
+    public record MaterializeResult(int created, int skipped) {}
+
+    /**
+     * Builds a full eligible payload. Returns null when the user no longer meets the
+     * threshold (race with deletes) — caller skips persistence.
+     */
+    private Map<String, Object> computeEligiblePayload(final User user, final YearRewindWindow window) {
+        final String steamId = user.getSteamId();
         final GuessRepository.YearStatsRow stats = guessRepository
                 .findYearStatsForUser(steamId, window.startInclusive(), window.endExclusive())
                 .stream()
                 .findFirst()
                 .orElse(null);
-
         final long rounds = stats != null && stats.getRounds() != null ? stats.getRounds() : 0L;
-        final boolean eligible = rounds >= YearRewindWindow.MIN_ROUNDS;
-
-        final Map<String, Object> out = basePayload(user, window);
-        out.put("available", true);
-        out.put("eligibility", Map.of(
-                "rounds", rounds,
-                "minRounds", YearRewindWindow.MIN_ROUNDS,
-                "eligible", eligible
-        ));
-
-        if (!eligible) {
-            out.put("awards", List.of());
-            out.put("spotlights", List.of());
-            return Optional.of(out);
+        if (rounds < YearRewindWindow.MIN_ROUNDS || stats == null) {
+            return null;
         }
 
         final long perfectDays = guessRepository.countPerfectDaysForUserInRange(
                 steamId, window.startInclusive(), window.endExclusive());
         final int longestStreak = guessRepository.findLongestStreakForUserInRange(
                 steamId, window.startInclusive(), window.endExclusive());
-
         final Map<String, Object> bestDay = buildBestDay(steamId, window);
         final Map<String, Object> signatureApp = buildSignatureApp(steamId, window);
 
@@ -114,6 +228,14 @@ public class YearRewindService {
         final double avgPoints = stats.getAvgPoints() != null ? stats.getAvgPoints() : 0.0;
         final long activeDays = stats.getActiveDays() != null ? stats.getActiveDays() : 0L;
         final long totalPoints = stats.getTotalPoints() != null ? stats.getTotalPoints() : 0L;
+
+        final Map<String, Object> out = basePayload(user, window);
+        out.put("available", true);
+        out.put("eligibility", Map.of(
+                "rounds", rounds,
+                "minRounds", YearRewindWindow.MIN_ROUNDS,
+                "eligible", true
+        ));
 
         final Map<String, Object> range = new LinkedHashMap<>();
         range.put("start", window.startInclusive().toString());
@@ -145,7 +267,7 @@ public class YearRewindService {
 
         out.put("awards", awardsOverlapping(steamId, window));
         out.put("spotlights", spotlightsInWindow(steamId, window));
-        return Optional.of(out);
+        return out;
     }
 
     private Map<String, Object> unavailable(final User user, final int year, final String reason) {
@@ -185,13 +307,15 @@ public class YearRewindService {
         return out;
     }
 
-    private Map<String, Object> yearSummary(final String steamId, final YearRewindWindow window, final long rounds) {
+    private Map<String, Object> yearSummary(final String steamId,
+                                            final YearRewindWindow window,
+                                            final YearRewindSnapshot snap) {
         final Map<String, Object> row = new LinkedHashMap<>();
         row.put("year", window.year());
         row.put("start", window.startInclusive().toString());
         row.put("endExclusive", window.endExclusive().toString());
-        row.put("rounds", rounds);
-        row.put("eligible", rounds >= YearRewindWindow.MIN_ROUNDS);
+        row.put("rounds", snap != null ? snap.getRounds() : 0L);
+        row.put("eligible", snap != null);
         row.put("path", "/profile/" + steamId + "/rewind/" + window.year());
         return row;
     }
@@ -285,7 +409,7 @@ public class YearRewindService {
             return Map.of();
         }
         return appIndexRepository.findAllById(appIds).stream()
-                .collect(java.util.stream.Collectors.toMap(SteamAppIndex::getAppId, SteamAppIndex::getName, (a, b) -> a));
+                .collect(Collectors.toMap(SteamAppIndex::getAppId, SteamAppIndex::getName, (a, b) -> a));
     }
 
     private static boolean isPartialCoverage(final YearRewindWindow window,

@@ -196,6 +196,37 @@ public class QuartzConfig {
         return intraday("LeaderboardRefreshJob_PerfectDays_Intraday_Trigger", job);
     }
 
+    /**
+     * Yearly materialization when a Dec1→Dec1 window freezes (00:30 UTC on 1 Dec).
+     * Idempotent: fills any still-missing frozen-year snapshots too.
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "jobs.year-rewind", name = "enabled", havingValue = "true", matchIfMissing = false)
+    public Trigger triggerYearRewindJobYearly(@Qualifier("YearRewindJob") JobDetail job) {
+        return TriggerBuilder.newTrigger().forJob(job)
+                .withIdentity("YearRewindJob_Yearly_Trigger")
+                .withSchedule(
+                        CronScheduleBuilder.cronSchedule("0 30 0 1 12 ?")
+                                .inTimeZone(TimeZone.getTimeZone("UTC"))
+                )
+                .build();
+    }
+
+    /**
+     * One-shot backfill shortly after startup so eligible frozen windows are
+     * materialized without waiting for next 1 Dec. Disable via
+     * {@code jobs.year-rewind.backfill-on-startup=false} after the first catch-up.
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "jobs.year-rewind", name = "backfill-on-startup", havingValue = "true", matchIfMissing = false)
+    public Trigger triggerYearRewindJobBackfill(@Qualifier("YearRewindJob") JobDetail job) {
+        return TriggerBuilder.newTrigger().forJob(job)
+                .withIdentity("YearRewindJob_Backfill_Trigger")
+                .startAt(Date.from(Instant.now().plusSeconds(120)))
+                .withSchedule(simpleSchedule().withRepeatCount(0))
+                .build();
+    }
+
     private static Trigger nightly(final String identity, final JobDetail job, final String cron) {
         return TriggerBuilder.newTrigger().forJob(job)
                 .withIdentity(identity)

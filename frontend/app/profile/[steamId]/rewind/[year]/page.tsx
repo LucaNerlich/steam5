@@ -106,10 +106,11 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                     </div>
                 ) : !data.eligibility.eligible ? (
                     <div className="year-rewind__empty">
-                        <h2>Keep guessing</h2>
+                        <h2>{data.reason === "not_ready" ? "Not ready yet" : "Keep guessing"}</h2>
                         <p className="muted">
-                            Unlock requires {data.eligibility.minRounds} rounds in this window.
-                            Progress: {data.eligibility.rounds} / {data.eligibility.minRounds}.
+                            {data.reason === "not_ready"
+                                ? "This year summary is prepared once by a background job after the window freezes. Check back soon — opening the page never computes a rewind."
+                                : `Unlock requires ${data.eligibility.minRounds} rounds in this window. Progress: ${data.eligibility.rounds} / ${data.eligibility.minRounds}.`}
                         </p>
                         <div className="year-rewind__actions">
                             <Link className="btn-cta" href={Routes.reviewGuesser1}>Play today</Link>

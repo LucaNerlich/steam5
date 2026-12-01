@@ -46,6 +46,9 @@ jobs:
     enabled: true
   leaderboard-refresh-perfect-days:
     enabled: true
+  year-rewind:
+    enabled: true
+    backfill-on-startup: true
 
 app:
   leaderboard-mv:
