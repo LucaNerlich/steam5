@@ -2,8 +2,12 @@ package org.steam5.service;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.steam5.config.JobsConfig;
 import org.steam5.config.SteamAppsConfig;
+import org.steam5.domain.SteamAppIndex;
 import org.steam5.domain.SteamAppReviews;
 import org.steam5.http.JsonHttpClient;
 import org.steam5.repository.IngestStateRepository;
@@ -14,14 +18,19 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,12 +78,65 @@ class SteamAppReviewsFetcherTest {
     }
 
     @Test
-    void reportsMissingTotalsInsteadOfSavingZeros() throws Exception {
+    void treatsEmptyResponseAsNoPublicReviewsWithoutSaving() throws Exception {
+        when(properties.getApiKey()).thenReturn("key");
+        // Live Steam answer for apps with no public review dump (e.g. 4013100, 228980).
+        when(jsonHttpClient.getJson(anyString()))
+                .thenReturn(new ObjectMapper().readTree("{\"response\":{}}"));
+
+        assertFalse(fetcher.fetchForAppId(4013100L, false));
+        verify(reviewsRepository, never()).save(any());
+        verify(cacheEvictor, never()).evictReviewGameState();
+    }
+
+    @Test
+    void treatsEmptyQuerySummaryAsNoPublicReviewsWithoutSaving() throws Exception {
         when(properties.getApiKey()).thenReturn("key");
         when(jsonHttpClient.getJson(anyString()))
                 .thenReturn(new ObjectMapper().readTree("{\"response\":{\"query_summary\":{}}}"));
 
         assertFalse(fetcher.fetchForAppId(220L, false));
         verify(reviewsRepository, never()).save(any());
+    }
+
+    @Test
+    void treatsPartialQuerySummaryWithoutTotalsAsFailureWithoutSaving() throws Exception {
+        when(properties.getApiKey()).thenReturn("key");
+        when(jsonHttpClient.getJson(anyString()))
+                .thenReturn(new ObjectMapper().readTree(
+                        "{\"response\":{\"query_summary\":{\"num_reviews\":1,\"review_score_desc\":\"Mixed\"}}}"));
+
+        assertFalse(fetcher.fetchForAppId(220L, false));
+        verify(reviewsRepository, never()).save(any());
+    }
+
+    @Test
+    void bulkIngestClearsCacheOnlyWhenAtLeastOneAppPersisted() throws Exception {
+        when(properties.getApiKey()).thenReturn("key");
+        final JobsConfig.SteamAppReviews reviewsCfg = mock(JobsConfig.SteamAppReviews.class);
+        when(jobsConfig.getSteamAppReviews()).thenReturn(reviewsCfg);
+        when(reviewsCfg.getBatchLimit()).thenReturn(10);
+        when(ingestStateRepository.findById("steam_app_reviews")).thenReturn(Optional.empty());
+
+        final Page<SteamAppIndex> firstPage = pageOf(4013100L, 228980L);
+        when(appIndexRepository.findByAppIdGreaterThan(any(), any(PageRequest.class)))
+                .thenReturn(firstPage, Page.empty());
+        when(jsonHttpClient.getJson(anyString()))
+                .thenReturn(new ObjectMapper().readTree("{\"response\":{}}"));
+
+        fetcher.ingest();
+
+        verify(reviewsRepository, never()).save(any());
+        verify(cacheEvictor, never()).evictReviewGameState();
+        verify(ingestStateRepository, times(2)).upsert(eq("steam_app_reviews"), anyLong(), any());
+    }
+
+    private static Page<SteamAppIndex> pageOf(Long... ids) {
+        final List<SteamAppIndex> rows = java.util.Arrays.stream(ids).map(id -> {
+            final SteamAppIndex row = mock(SteamAppIndex.class);
+            when(row.getAppId()).thenReturn(id);
+            return row;
+        }).toList();
+        return new PageImpl<>(rows);
     }
 }

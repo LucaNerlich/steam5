@@ -73,6 +73,8 @@ public class SteamAppReviewsFetcher implements Fetcher {
         log.info("Starting reviews ingestion from appId > {} (batchLimit={})", effectiveLastAppId, batchLimit);
 
         long processed = 0L;
+        long persisted = 0L;
+        long withoutTotals = 0L;
         Long cursor = effectiveLastAppId;
         final int pageSize = 1000; // large batches; single HTTP call per app
         boolean more = true;
@@ -90,7 +92,13 @@ public class SteamAppReviewsFetcher implements Fetcher {
                 // Bulk path: skip the aggregate cache clear per app (it would
                 // thrash the whole review-game cache up to batchLimit times per
                 // run); the cache is cleared once at the end of the job below.
-                fetchForAppId(appId, false);
+                if (fetchForAppId(appId, false)) {
+                    persisted++;
+                } else {
+                    // Common for index entries with no public reviews — Steam
+                    // answers HTTP 200 with an empty response wrapper.
+                    withoutTotals++;
+                }
                 ingestStateRepository.upsert("steam_app_reviews", appId, OffsetDateTime.now());
                 processed++;
                 cursor = appId;
@@ -98,12 +106,13 @@ public class SteamAppReviewsFetcher implements Fetcher {
             more = page.hasNext() && processed < batchLimit;
         }
 
-        if (processed > 0) {
+        if (persisted > 0) {
             cacheEvictor.evictReviewGameState();
-            log.info("Cleared review-game cache after bulk reviews ingestion of {} apps", processed);
+            log.info("Cleared review-game cache after bulk reviews ingestion of {} apps", persisted);
         }
 
-        log.info("Reviews ingestion finished. processed={} batchLimit={} starting_after={}", processed, batchLimit, effectiveLastAppId);
+        log.info("Reviews ingestion finished. processed={} persisted={} withoutTotals={} batchLimit={} starting_after={}",
+                processed, persisted, withoutTotals, batchLimit, effectiveLastAppId);
     }
 
     /**
@@ -142,10 +151,18 @@ public class SteamAppReviewsFetcher implements Fetcher {
     public boolean fetchForAppId(Long appId, boolean clearReviewGameAggregates) throws IOException {
         final JsonNode response = jsonHttpClient.getJson(reviewsUrl(properties.getApiKey(), appId)).path("response");
         final JsonNode summary = response.path("query_summary");
-        // The Web API wraps the result in "response" and has no success flag; the
-        // query_summary totals only appear on the first page of an All-review query.
-        if (!summary.path("total_positive").isNumber() || !summary.path("total_negative").isNumber()) {
-            log.error("Reviews API response for appId {} is missing query_summary totals", appId);
+        // The Web API wraps the result in "response" and has no success flag.
+        // Score totals appear only on the first page when review_type=All.
+        // Apps with no public reviews (junk index rows, redistributables, unlisted)
+        // return HTTP 200 with an empty {"response":{}} — expected, not an error.
+        if (!hasQuerySummaryTotals(summary)) {
+            if (summary.isMissingNode() || summary.isNull() || !summary.isObject() || summary.isEmpty()) {
+                log.debug("Reviews API returned no query_summary totals for appId {} (no public reviews)", appId);
+            } else {
+                // Non-empty summary without totals is unexpected for our All/first-page query.
+                log.warn("Reviews API query_summary for appId {} lacks total_positive/total_negative: {}",
+                        appId, summary);
+            }
             return false;
         }
 
@@ -160,6 +177,13 @@ public class SteamAppReviewsFetcher implements Fetcher {
             cacheEvictor.evictReviewGameState();
         }
         return true;
+    }
+
+    static boolean hasQuerySummaryTotals(JsonNode summary) {
+        return summary != null
+                && summary.isObject()
+                && summary.path("total_positive").isNumber()
+                && summary.path("total_negative").isNumber();
     }
 }
 
