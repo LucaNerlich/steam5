@@ -6,6 +6,7 @@ import org.steam5.domain.GameDate;
 import org.steam5.domain.User;
 import org.steam5.domain.YearRewindSnapshot;
 import org.steam5.domain.YearRewindWindow;
+import org.steam5.repository.CommentRepository;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.PlayerSpotlightRepository;
 import org.steam5.repository.SteamAppIndexRepository;
@@ -37,6 +38,7 @@ class YearRewindServiceTest {
     private SteamAppIndexRepository appIndexRepository;
     private SeasonService seasonService;
     private PlayerSpotlightRepository playerSpotlightRepository;
+    private CommentRepository commentRepository;
     private YearRewindSnapshotRepository snapshotRepository;
     private ObjectMapper objectMapper;
     private YearRewindService service;
@@ -48,6 +50,7 @@ class YearRewindServiceTest {
         appIndexRepository = mock(SteamAppIndexRepository.class);
         seasonService = mock(SeasonService.class);
         playerSpotlightRepository = mock(PlayerSpotlightRepository.class);
+        commentRepository = mock(CommentRepository.class);
         snapshotRepository = mock(YearRewindSnapshotRepository.class);
         objectMapper = new ObjectMapper();
         service = new YearRewindService(
@@ -56,6 +59,7 @@ class YearRewindServiceTest {
                 appIndexRepository,
                 seasonService,
                 playerSpotlightRepository,
+                commentRepository,
                 snapshotRepository,
                 objectMapper
         );

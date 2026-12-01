@@ -34,4 +34,49 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Comment c where c.id = :id")
     Optional<Comment> findByIdForUpdate(@Param("id") Long id);
+
+    interface TopReactedCommentRow {
+        Long getCommentId();
+        LocalDate getGameDate();
+        String getBody();
+        Long getReactionCount();
+    }
+
+    /**
+     * Author's unarchived comments inside {@code [startInclusive, endExclusive)} that received
+     * at least one reaction, ranked by reaction count. Used only when materializing year rewinds.
+     */
+    @Query(value = """
+            SELECT c.id AS "commentId",
+                   c.game_date AS "gameDate",
+                   c.body AS "body",
+                   COUNT(r.id) AS "reactionCount"
+            FROM comments c
+            INNER JOIN comment_reactions r ON r.comment_id = c.id
+            WHERE c.steam_id = :steamId
+              AND c.archived = false
+              AND c.game_date >= cast(:startInclusive as date)
+              AND c.game_date < cast(:endExclusive as date)
+            GROUP BY c.id, c.game_date, c.body, c.created_at
+            ORDER BY COUNT(r.id) DESC, c.created_at ASC, c.id ASC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<TopReactedCommentRow> findTopReactedCommentsForAuthorInRange(
+            @Param("steamId") String steamId,
+            @Param("startInclusive") LocalDate startInclusive,
+            @Param("endExclusive") LocalDate endExclusive,
+            @Param("limit") int limit);
+
+    @Query(value = """
+            SELECT COUNT(r.id)
+            FROM comments c
+            INNER JOIN comment_reactions r ON r.comment_id = c.id
+            WHERE c.steam_id = :steamId
+              AND c.archived = false
+              AND c.game_date >= cast(:startInclusive as date)
+              AND c.game_date < cast(:endExclusive as date)
+            """, nativeQuery = true)
+    long countReactionsReceivedInRange(@Param("steamId") String steamId,
+                                        @Param("startInclusive") LocalDate startInclusive,
+                                        @Param("endExclusive") LocalDate endExclusive);
 }

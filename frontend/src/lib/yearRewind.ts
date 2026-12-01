@@ -60,6 +60,15 @@ export type YearRewindResponse = {
             rounds: number;
             avgPoints: number;
         } | null;
+        community?: {
+            reactionsReceived: number;
+            topReactedComments: Array<{
+                commentId: number;
+                gameDate?: string | null;
+                body: string;
+                reactionCount: number;
+            }>;
+        } | null;
     } | null;
     awards?: Array<{
         seasonId: number;

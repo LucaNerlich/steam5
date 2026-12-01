@@ -90,6 +90,11 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             </nav>
                         )}
                     </div>
+                    {data.available && data.eligibility.eligible && (
+                        <div className="year-rewind__hero-actions">
+                            <YearRewindShareButton path={sharePath} className="year-rewind__share--inline" />
+                        </div>
+                    )}
                 </header>
 
                 {!data.available ? (
@@ -224,14 +229,27 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             )}
                         </section>
 
-                        <section className="year-rewind__slide" aria-labelledby="yr-share">
-                            <h2 id="yr-share">Share your year</h2>
-                            <p>Send a link to this summary — it&apos;s public, just like profiles.</p>
-                            <YearRewindShareButton path={sharePath} />
-                            <div className="year-rewind__actions">
-                                <Link className="btn" href={Routes.profile(steamId)}>Open profile</Link>
-                                <Link className="btn-cta" href={Routes.reviewGuesser1}>Play today</Link>
-                            </div>
+                        <section className="year-rewind__slide" aria-labelledby="yr-community">
+                            <h2 id="yr-community">Crowd favorites</h2>
+                            <p>
+                                Reactions on your day comments
+                                {data.moments.community
+                                    ? ` · ${data.moments.community.reactionsReceived} total`
+                                    : ""}.
+                            </p>
+                            {(data.moments.community?.topReactedComments?.length ?? 0) === 0 ? (
+                                <p>No reacted comments in this window.</p>
+                            ) : (
+                                <ul className="year-rewind__list">
+                                    {data.moments.community!.topReactedComments.map(c => (
+                                        <li key={c.commentId}>
+                                            <strong>{c.reactionCount} reactions</strong>
+                                            {c.gameDate ? ` · ${formatDate(c.gameDate)}` : ""}
+                                            <div className="muted">{c.body}</div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                         </section>
                     </>
                 ) : null}

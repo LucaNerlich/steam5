@@ -4,10 +4,12 @@ import React, {useEffect, useRef, useState} from "react";
 
 export default function YearRewindShareButton({
     path,
-    label = "Copy link",
+    label = "Share",
+    className,
 }: {
     path: string;
     label?: string;
+    className?: string;
 }): React.ReactElement {
     const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
     const resetTimer = useRef<number | null>(null);
@@ -42,7 +44,7 @@ export default function YearRewindShareButton({
     }
 
     return (
-        <div className="year-rewind__share">
+        <div className={["year-rewind__share", className].filter(Boolean).join(" ")}>
             <button type="button" className="btn" onClick={onShare} data-umami-event="rewind_share">
                 {label}
             </button>

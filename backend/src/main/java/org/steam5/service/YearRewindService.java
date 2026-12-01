@@ -11,6 +11,7 @@ import org.steam5.domain.SteamAppIndex;
 import org.steam5.domain.User;
 import org.steam5.domain.YearRewindSnapshot;
 import org.steam5.domain.YearRewindWindow;
+import org.steam5.repository.CommentRepository;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.PlayerSpotlightRepository;
 import org.steam5.repository.SteamAppIndexRepository;
@@ -41,12 +42,15 @@ import java.util.stream.Collectors;
 public class YearRewindService {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final int TOP_REACTED_COMMENTS_LIMIT = 5;
+    private static final int COMMENT_BODY_MAX_CHARS = 180;
 
     private final UserRepository userRepository;
     private final GuessRepository guessRepository;
     private final SteamAppIndexRepository appIndexRepository;
     private final SeasonService seasonService;
     private final PlayerSpotlightRepository playerSpotlightRepository;
+    private final CommentRepository commentRepository;
     private final YearRewindSnapshotRepository snapshotRepository;
     private final ObjectMapper objectMapper;
 
@@ -259,15 +263,51 @@ public class YearRewindService {
         statsOut.put("bestDay", bestDay);
         out.put("stats", statsOut);
 
+        final Map<String, Object> community = buildCommunityMoments(steamId, window);
+
         final Map<String, Object> moments = new LinkedHashMap<>();
         moments.put("bias", biasLabel(tooHigh, tooLow));
         moments.put("hitRate", rounds > 0 ? (double) hits / (double) rounds : 0.0);
         moments.put("signatureApp", signatureApp);
+        moments.put("community", community);
         out.put("moments", moments);
 
         out.put("awards", awardsOverlapping(steamId, window));
         out.put("spotlights", spotlightsInWindow(steamId, window));
         return out;
+    }
+
+    private Map<String, Object> buildCommunityMoments(final String steamId, final YearRewindWindow window) {
+        final long reactionsReceived = commentRepository.countReactionsReceivedInRange(
+                steamId, window.startInclusive(), window.endExclusive());
+        final List<Map<String, Object>> topComments = commentRepository
+                .findTopReactedCommentsForAuthorInRange(
+                        steamId, window.startInclusive(), window.endExclusive(), TOP_REACTED_COMMENTS_LIMIT)
+                .stream()
+                .map(row -> {
+                    final Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("commentId", row.getCommentId());
+                    item.put("gameDate", row.getGameDate() != null ? row.getGameDate().toString() : null);
+                    item.put("body", truncateCommentBody(row.getBody()));
+                    item.put("reactionCount", row.getReactionCount() != null ? row.getReactionCount() : 0L);
+                    return item;
+                })
+                .toList();
+        final Map<String, Object> community = new LinkedHashMap<>();
+        community.put("reactionsReceived", reactionsReceived);
+        community.put("topReactedComments", topComments);
+        return community;
+    }
+
+    private static String truncateCommentBody(final String body) {
+        if (body == null) {
+            return "";
+        }
+        final String trimmed = body.trim().replaceAll("\\s+", " ");
+        if (trimmed.length() <= COMMENT_BODY_MAX_CHARS) {
+            return trimmed;
+        }
+        return trimmed.substring(0, COMMENT_BODY_MAX_CHARS - 1).trim() + "…";
     }
 
     private Map<String, Object> unavailable(final User user, final int year, final String reason) {
