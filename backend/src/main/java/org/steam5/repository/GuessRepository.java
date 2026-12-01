@@ -735,11 +735,42 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
                                         @Param("startInclusive") LocalDate startInclusive,
                                         @Param("endExclusive") LocalDate endExclusive);
 
-    interface BestDayRow {
+    interface DayScoreRow {
         LocalDate getGameDate();
         Long getDayPoints();
     }
 
+    /**
+     * Perfect days in range: day points equal 5 × that day's generated round count.
+     */
+    @Query(value = """
+            SELECT ud.game_date AS "gameDate",
+                   ud.day_points AS "dayPoints"
+            FROM (
+                SELECT g.game_date AS game_date,
+                       SUM(g.points) AS day_points
+                FROM guesses g
+                WHERE g.steam_id = :steamId
+                  AND g.game_date >= cast(:startInclusive as date)
+                  AND g.game_date < cast(:endExclusive as date)
+                GROUP BY g.game_date
+            ) ud
+            JOIN (
+                SELECT p.pick_date AS game_date,
+                       COUNT(*) AS rounds_per_day
+                FROM review_game_pick p
+                GROUP BY p.pick_date
+            ) dr ON dr.game_date = ud.game_date
+            WHERE ud.day_points = 5 * dr.rounds_per_day
+            ORDER BY ud.game_date ASC
+            """, nativeQuery = true)
+    List<DayScoreRow> findPerfectDaysForUserInRange(@Param("steamId") String steamId,
+                                                    @Param("startInclusive") LocalDate startInclusive,
+                                                    @Param("endExclusive") LocalDate endExclusive);
+
+    /**
+     * Flop days in range: total points for the day at or below {@code maxPoints} (inclusive).
+     */
     @Query(value = """
             SELECT g.game_date AS "gameDate",
                    SUM(g.points) AS "dayPoints"
@@ -748,12 +779,13 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
               AND g.game_date >= cast(:startInclusive as date)
               AND g.game_date < cast(:endExclusive as date)
             GROUP BY g.game_date
-            ORDER BY SUM(g.points) DESC, g.game_date ASC
-            LIMIT 1
+            HAVING SUM(g.points) <= :maxPoints
+            ORDER BY g.game_date ASC
             """, nativeQuery = true)
-    List<BestDayRow> findBestDayForUserInRange(@Param("steamId") String steamId,
-                                               @Param("startInclusive") LocalDate startInclusive,
-                                               @Param("endExclusive") LocalDate endExclusive);
+    List<DayScoreRow> findFlopDaysForUserInRange(@Param("steamId") String steamId,
+                                                 @Param("startInclusive") LocalDate startInclusive,
+                                                 @Param("endExclusive") LocalDate endExclusive,
+                                                 @Param("maxPoints") int maxPoints);
 
     interface SignatureAppRow {
         Long getAppId();

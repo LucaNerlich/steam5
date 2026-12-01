@@ -5,7 +5,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.steam5.domain.GameDate;
-import org.steam5.domain.Guess;
 import org.steam5.domain.SeasonAwardResult;
 import org.steam5.domain.SteamAppIndex;
 import org.steam5.domain.User;
@@ -23,11 +22,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -44,6 +41,8 @@ public class YearRewindService {
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final int TOP_REACTED_COMMENTS_LIMIT = 5;
     private static final int COMMENT_BODY_MAX_CHARS = 180;
+    /** Day total at or below this counts as a flop day in the year rewind. */
+    private static final int FLOP_DAY_MAX_POINTS = 6;
 
     private final UserRepository userRepository;
     private final GuessRepository guessRepository;
@@ -219,11 +218,14 @@ public class YearRewindService {
             return null;
         }
 
-        final long perfectDays = guessRepository.countPerfectDaysForUserInRange(
-                steamId, window.startInclusive(), window.endExclusive());
+        final List<Map<String, Object>> perfectDayRows = toDayScoreMaps(
+                guessRepository.findPerfectDaysForUserInRange(
+                        steamId, window.startInclusive(), window.endExclusive()));
+        final List<Map<String, Object>> flopDayRows = toDayScoreMaps(
+                guessRepository.findFlopDaysForUserInRange(
+                        steamId, window.startInclusive(), window.endExclusive(), FLOP_DAY_MAX_POINTS));
         final int longestStreak = guessRepository.findLongestStreakForUserInRange(
                 steamId, window.startInclusive(), window.endExclusive());
-        final Map<String, Object> bestDay = buildBestDay(steamId, window);
         final Map<String, Object> signatureApp = buildSignatureApp(steamId, window);
 
         final long hits = stats.getHits() != null ? stats.getHits() : 0L;
@@ -258,9 +260,12 @@ public class YearRewindService {
         statsOut.put("tooHigh", tooHigh);
         statsOut.put("tooLow", tooLow);
         statsOut.put("avgPoints", avgPoints);
-        statsOut.put("perfectDays", perfectDays);
+        statsOut.put("perfectDays", perfectDayRows.size());
+        statsOut.put("perfectDayList", perfectDayRows);
+        statsOut.put("flopDays", flopDayRows.size());
+        statsOut.put("flopDayList", flopDayRows);
+        statsOut.put("flopDayMaxPoints", FLOP_DAY_MAX_POINTS);
         statsOut.put("longestStreak", longestStreak);
-        statsOut.put("bestDay", bestDay);
         out.put("stats", statsOut);
 
         final Map<String, Object> community = buildCommunityMoments(steamId, window);
@@ -360,30 +365,16 @@ public class YearRewindService {
         return row;
     }
 
-    private Map<String, Object> buildBestDay(final String steamId, final YearRewindWindow window) {
-        final GuessRepository.BestDayRow best = guessRepository
-                .findBestDayForUserInRange(steamId, window.startInclusive(), window.endExclusive())
-                .stream()
-                .findFirst()
-                .orElse(null);
-        if (best == null || best.getGameDate() == null) {
-            return null;
-        }
-        final List<Guess> dayGuesses = guessRepository.findAllForDay(steamId, best.getGameDate());
-        final List<Long> appIds = dayGuesses.stream()
-                .sorted(Comparator.comparingInt(Guess::getRoundIndex))
-                .map(Guess::getAppId)
-                .filter(Objects::nonNull)
+    private static List<Map<String, Object>> toDayScoreMaps(final List<GuessRepository.DayScoreRow> rows) {
+        return rows.stream()
+                .filter(row -> row.getGameDate() != null)
+                .map(row -> {
+                    final Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("date", row.getGameDate().toString());
+                    item.put("points", row.getDayPoints() != null ? row.getDayPoints() : 0L);
+                    return item;
+                })
                 .toList();
-        final Map<Long, String> names = resolveAppNames(appIds);
-        final List<String> appNames = appIds.stream()
-                .map(id -> names.getOrDefault(id, String.valueOf(id)))
-                .toList();
-        final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("date", best.getGameDate().toString());
-        out.put("points", best.getDayPoints() != null ? best.getDayPoints() : 0L);
-        out.put("appNames", appNames);
-        return out;
     }
 
     private Map<String, Object> buildSignatureApp(final String steamId, final YearRewindWindow window) {

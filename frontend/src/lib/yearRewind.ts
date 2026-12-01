@@ -44,12 +44,11 @@ export type YearRewindResponse = {
         tooLow: number;
         avgPoints: number;
         perfectDays: number;
+        perfectDayList?: Array<{ date: string; points: number }>;
+        flopDays?: number;
+        flopDayList?: Array<{ date: string; points: number }>;
+        flopDayMaxPoints?: number;
         longestStreak: number;
-        bestDay?: {
-            date: string;
-            points: number;
-            appNames: string[];
-        } | null;
     } | null;
     moments?: {
         bias: "TOO_HIGH" | "TOO_LOW" | "BALANCED" | string;

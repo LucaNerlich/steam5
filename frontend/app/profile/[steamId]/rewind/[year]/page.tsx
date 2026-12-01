@@ -146,23 +146,6 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             </dl>
                         </section>
 
-                        <section className="year-rewind__slide" aria-labelledby="yr-best-day">
-                            <h2 id="yr-best-day">Best day</h2>
-                            {data.stats.bestDay ? (
-                                <>
-                                    <p className="year-rewind__stat">{data.stats.bestDay.points} pts</p>
-                                    <p>
-                                        {formatDate(data.stats.bestDay.date)}
-                                        {data.stats.bestDay.appNames?.length
-                                            ? ` · ${data.stats.bestDay.appNames.join(", ")}`
-                                            : ""}
-                                    </p>
-                                </>
-                            ) : (
-                                <p>No best day recorded.</p>
-                            )}
-                        </section>
-
                         <section className="year-rewind__slide" aria-labelledby="yr-streak">
                             <h2 id="yr-streak">Longest streak</h2>
                             <p className="year-rewind__stat">{data.stats.longestStreak}</p>
@@ -171,8 +154,62 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
 
                         <section className="year-rewind__slide" aria-labelledby="yr-perfect">
                             <h2 id="yr-perfect">Perfect days</h2>
-                            <p className="year-rewind__stat">{data.stats.perfectDays}</p>
-                            <p>Days where every generated round was an exact hit.</p>
+                            <p>
+                                Days where every generated round was an exact hit
+                                {` · ${data.stats.perfectDays}`}.
+                            </p>
+                            {(data.stats.perfectDayList?.length ?? 0) === 0 ? (
+                                <p>No perfect days in this window.</p>
+                            ) : (
+                                <div className="year-rewind__table-wrap">
+                                    <table className="year-rewind__table">
+                                        <thead>
+                                        <tr>
+                                            <th scope="col">Date</th>
+                                            <th scope="col" className="num">Points</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        {data.stats.perfectDayList!.map(day => (
+                                            <tr key={day.date}>
+                                                <td>{formatDate(day.date)}</td>
+                                                <td className="num">{day.points}</td>
+                                            </tr>
+                                        ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                        </section>
+
+                        <section className="year-rewind__slide" aria-labelledby="yr-flops">
+                            <h2 id="yr-flops">Flop days</h2>
+                            <p>
+                                Days with {data.stats.flopDayMaxPoints ?? 6} points or fewer
+                                {` · ${data.stats.flopDays ?? data.stats.flopDayList?.length ?? 0}`}.
+                            </p>
+                            {(data.stats.flopDayList?.length ?? 0) === 0 ? (
+                                <p>No flop days in this window.</p>
+                            ) : (
+                                <div className="year-rewind__table-wrap">
+                                    <table className="year-rewind__table">
+                                        <thead>
+                                        <tr>
+                                            <th scope="col">Date</th>
+                                            <th scope="col" className="num">Points</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        {data.stats.flopDayList!.map(day => (
+                                            <tr key={day.date}>
+                                                <td>{formatDate(day.date)}</td>
+                                                <td className="num">{day.points}</td>
+                                            </tr>
+                                        ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
                         </section>
 
                         <section className="year-rewind__slide" aria-labelledby="yr-signature">
