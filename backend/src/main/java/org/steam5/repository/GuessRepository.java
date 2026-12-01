@@ -712,29 +712,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
                                    @Param("startInclusive") LocalDate startInclusive,
                                    @Param("endExclusive") LocalDate endExclusive);
 
-    @Query(value = """
-            SELECT COUNT(*)
-            FROM (
-                SELECT g.game_date AS game_date,
-                       SUM(g.points) AS day_points
-                FROM guesses g
-                WHERE g.steam_id = :steamId
-                  AND g.game_date >= cast(:startInclusive as date)
-                  AND g.game_date < cast(:endExclusive as date)
-                GROUP BY g.game_date
-            ) ud
-            JOIN (
-                SELECT p.pick_date AS game_date,
-                       COUNT(*) AS rounds_per_day
-                FROM review_game_pick p
-                GROUP BY p.pick_date
-            ) dr ON dr.game_date = ud.game_date
-            WHERE ud.day_points = 5 * dr.rounds_per_day
-            """, nativeQuery = true)
-    long countPerfectDaysForUserInRange(@Param("steamId") String steamId,
-                                        @Param("startInclusive") LocalDate startInclusive,
-                                        @Param("endExclusive") LocalDate endExclusive);
-
     interface DayScoreRow {
         LocalDate getGameDate();
         Long getDayPoints();
