@@ -764,28 +764,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
                                                  @Param("endExclusive") LocalDate endExclusive,
                                                  @Param("maxPoints") int maxPoints);
 
-    interface SignatureAppRow {
-        Long getAppId();
-        Long getRounds();
-        Double getAvgPoints();
-    }
-
-    @Query(value = """
-            SELECT g.app_id AS "appId",
-                   COUNT(*) AS "rounds",
-                   AVG(g.points) AS "avgPoints"
-            FROM guesses g
-            WHERE g.steam_id = :steamId
-              AND g.game_date >= cast(:startInclusive as date)
-              AND g.game_date < cast(:endExclusive as date)
-            GROUP BY g.app_id
-            ORDER BY COUNT(*) DESC, AVG(g.points) ASC, g.app_id ASC
-            LIMIT 1
-            """, nativeQuery = true)
-    List<SignatureAppRow> findSignatureAppForUserInRange(@Param("steamId") String steamId,
-                                                         @Param("startInclusive") LocalDate startInclusive,
-                                                         @Param("endExclusive") LocalDate endExclusive);
-
     @Query(value = """
             with user_dates as (
                 select distinct g.game_date

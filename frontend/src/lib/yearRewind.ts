@@ -55,12 +55,6 @@ export type YearRewindResponse = {
     moments?: {
         bias: "TOO_HIGH" | "TOO_LOW" | "BALANCED" | string;
         hitRate: number;
-        signatureApp?: {
-            appId: number;
-            name: string;
-            rounds: number;
-            avgPoints: number;
-        } | null;
         community?: {
             commentCount?: number;
             comments?: Array<{

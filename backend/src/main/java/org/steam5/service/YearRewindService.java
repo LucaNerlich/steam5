@@ -6,14 +6,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.steam5.domain.GameDate;
 import org.steam5.domain.SeasonAwardResult;
-import org.steam5.domain.SteamAppIndex;
 import org.steam5.domain.User;
 import org.steam5.domain.YearRewindSnapshot;
 import org.steam5.domain.YearRewindWindow;
 import org.steam5.repository.CommentRepository;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.PlayerSpotlightRepository;
-import org.steam5.repository.SteamAppIndexRepository;
 import org.steam5.repository.UserRepository;
 import org.steam5.repository.YearRewindSnapshotRepository;
 import tools.jackson.core.type.TypeReference;
@@ -45,7 +43,6 @@ public class YearRewindService {
 
     private final UserRepository userRepository;
     private final GuessRepository guessRepository;
-    private final SteamAppIndexRepository appIndexRepository;
     private final SeasonService seasonService;
     private final PlayerSpotlightRepository playerSpotlightRepository;
     private final CommentRepository commentRepository;
@@ -292,7 +289,6 @@ public class YearRewindService {
                         steamId, window.startInclusive(), window.endExclusive(), FLOP_DAY_MAX_POINTS));
         final int longestStreak = guessRepository.findLongestStreakForUserInRange(
                 steamId, window.startInclusive(), window.endExclusive());
-        final Map<String, Object> signatureApp = buildSignatureApp(steamId, window);
 
         final long hits = stats.getHits() != null ? stats.getHits() : 0L;
         final long tooHigh = stats.getTooHigh() != null ? stats.getTooHigh() : 0L;
@@ -336,7 +332,6 @@ public class YearRewindService {
         final Map<String, Object> moments = new LinkedHashMap<>();
         moments.put("bias", biasLabel(tooHigh, tooLow));
         moments.put("hitRate", rounds > 0 ? (double) hits / (double) rounds : 0.0);
-        moments.put("signatureApp", signatureApp);
         moments.put("community", community);
         out.put("moments", moments);
 
@@ -445,26 +440,6 @@ public class YearRewindService {
                 .toList();
     }
 
-    private Map<String, Object> buildSignatureApp(final String steamId, final YearRewindWindow window) {
-        final GuessRepository.SignatureAppRow row = guessRepository
-                .findSignatureAppForUserInRange(steamId, window.startInclusive(), window.endExclusive())
-                .stream()
-                .findFirst()
-                .orElse(null);
-        if (row == null || row.getAppId() == null) {
-            return null;
-        }
-        final String name = appIndexRepository.findById(row.getAppId())
-                .map(SteamAppIndex::getName)
-                .orElse(String.valueOf(row.getAppId()));
-        final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("appId", row.getAppId());
-        out.put("name", name);
-        out.put("rounds", row.getRounds() != null ? row.getRounds() : 0L);
-        out.put("avgPoints", row.getAvgPoints() != null ? row.getAvgPoints() : 0.0);
-        return out;
-    }
-
     private List<Map<String, Object>> awardsOverlapping(final String steamId, final YearRewindWindow window) {
         final List<SeasonAwardResult> awards = seasonService.listAwardsForPlayer(steamId);
         return awards.stream()
@@ -501,14 +476,6 @@ public class YearRewindService {
                     return row;
                 })
                 .toList();
-    }
-
-    private Map<Long, String> resolveAppNames(final List<Long> appIds) {
-        if (appIds.isEmpty()) {
-            return Map.of();
-        }
-        return appIndexRepository.findAllById(appIds).stream()
-                .collect(Collectors.toMap(SteamAppIndex::getAppId, SteamAppIndex::getName, (a, b) -> a));
     }
 
     private static boolean isPartialCoverage(final YearRewindWindow window,

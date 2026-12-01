@@ -238,21 +238,6 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             )}
                         </section>
 
-                        <section className="year-rewind__slide" aria-labelledby="yr-signature">
-                            <h2 id="yr-signature">Signature game</h2>
-                            {data.moments.signatureApp ? (
-                                <>
-                                    <p className="year-rewind__stat">{data.moments.signatureApp.name}</p>
-                                    <p>
-                                        Guessed {data.moments.signatureApp.rounds} times
-                                        · avg {data.moments.signatureApp.avgPoints.toFixed(2)} pts
-                                    </p>
-                                </>
-                            ) : (
-                                <p>No signature game yet.</p>
-                            )}
-                        </section>
-
                         <section className="year-rewind__slide" aria-labelledby="yr-awards">
                             <h2 id="yr-awards">Season highlights</h2>
                             {(data.awards?.length ?? 0) === 0 ? (
