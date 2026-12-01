@@ -11,7 +11,14 @@ import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS} from "@/lib/backend";
 import {Routes} from "../../../../routes";
 import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
 import {archiveHref} from "@/lib/format";
-import {biasCopy, dayListCount, type YearRewindListResponse, type YearRewindResponse} from "@/lib/yearRewind";
+import {
+    biasCopy,
+    dayListCount,
+    formatRewindWindow,
+    rewindComments,
+    type YearRewindListResponse,
+    type YearRewindResponse,
+} from "@/lib/yearRewind";
 
 // Snapshots are job-written and rematerialized infrequently; never serve a stale
 // Next data-cache copy after DELETE + rematerialize (or local payload schema bumps).
@@ -53,6 +60,7 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
     const name = data.personaName?.trim() || data.steamId;
     const sharePath = data.share?.path || Routes.profileRewind(steamId, year);
     const years = list?.years ?? [];
+    const comments = rewindComments(data.moments?.community);
 
     return (
         <section className="container">
@@ -63,7 +71,7 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                     <h1 id="year-rewind-title" className="year-rewind__title">{name}&apos;s {year}</h1>
                     <p className="year-rewind__subtitle">
                         {data.available && data.range
-                            ? `Window ${formatDate(data.range.start)} – ${formatDate(data.range.lastInclusive)} (UTC).`
+                            ? `Window ${formatRewindWindow(data.range)} (UTC, half-open).`
                             : "This year summary is not available yet."}
                         {data.range?.partial ? " Coverage starts from their first play in the window." : ""}
                     </p>
@@ -285,29 +293,36 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                         </section>
 
                         <section className="year-rewind__slide" aria-labelledby="yr-community">
-                            <h2 id="yr-community">Crowd favorites</h2>
+                            <h2 id="yr-community">Your comments</h2>
                             <p>
-                                Reactions on your day comments
-                                {` · ${data.moments.community?.reactionsReceived ?? 0} total`}.
+                                Day comments in this window
+                                {` · ${comments.length}`}.
                             </p>
-                            {(data.moments.community?.topReactedComments?.length ?? 0) === 0 ? (
-                                <p>No reacted comments in this window.</p>
+                            {comments.length === 0 ? (
+                                <p>No comments in this window.</p>
                             ) : (
                                 <ul className="year-rewind__list">
-                                    {data.moments.community!.topReactedComments.map(c => {
+                                    {comments.map(c => {
                                         const href = c.gameDate ? archiveHref(c.gameDate) : null;
                                         return (
                                             <li key={c.commentId}>
-                                                <strong>{c.reactionCount} reactions</strong>
                                                 {c.gameDate ? (
-                                                    <>
-                                                        {" · "}
-                                                        {href ? (
-                                                            <Link href={href} prefetch={false}>{formatDate(c.gameDate)}</Link>
-                                                        ) : formatDate(c.gameDate)}
-                                                    </>
+                                                    href ? (
+                                                        <Link href={href} prefetch={false}>
+                                                            {formatDate(c.gameDate)}
+                                                        </Link>
+                                                    ) : formatDate(c.gameDate)
+                                                ) : (
+                                                    <strong>Comment</strong>
+                                                )}
+                                                {(c.reactionCount ?? 0) > 0 ? (
+                                                    <span className="muted">{` · ${c.reactionCount} reactions`}</span>
                                                 ) : null}
-                                                <div className="muted">{c.body}</div>
+                                                <div className="muted">
+                                                    {href ? (
+                                                        <Link href={href} prefetch={false}>{c.body}</Link>
+                                                    ) : c.body}
+                                                </div>
                                             </li>
                                         );
                                     })}

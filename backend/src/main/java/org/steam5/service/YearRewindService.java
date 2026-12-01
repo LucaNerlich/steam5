@@ -39,7 +39,6 @@ import java.util.stream.Collectors;
 public class YearRewindService {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
-    private static final int TOP_REACTED_COMMENTS_LIMIT = 5;
     private static final int COMMENT_BODY_MAX_CHARS = 180;
     /** Day total at or below this counts as a flop day in the year rewind. */
     private static final int FLOP_DAY_MAX_POINTS = 6;
@@ -111,6 +110,7 @@ public class YearRewindService {
             final Map<String, Object> pending = basePayload(user, window);
             pending.put("available", true);
             pending.put("reason", "not_ready");
+            pending.put("range", canonicalRange(window));
             pending.put("eligibility", Map.of(
                     "rounds", 0,
                     "minRounds", YearRewindWindow.MIN_ROUNDS,
@@ -124,6 +124,7 @@ public class YearRewindService {
         try {
             final Map<String, Object> payload = objectMapper.readValue(snap.get().getPayload(), MAP_TYPE);
             normalizeSnapshotLists(payload);
+            normalizeWindowRange(payload, window);
             // Keep share path current even if steamId casing/path conventions change later.
             payload.put("share", Map.of(
                     "path", "/profile/" + steamId + "/rewind/" + year,
@@ -134,6 +135,23 @@ public class YearRewindService {
             log.error("Failed to deserialize year rewind snapshot for {} / {}", steamId, year, ex);
             return Optional.of(unavailable(user, year, "not_ready"));
         }
+    }
+
+    /**
+     * Always expose the locked Dec1→Dec1 half-open window for the year label,
+     * even if an older snapshot stored a calendar-year range by mistake.
+     * Preserves firstPlayed / lastPlayed / partial from the stored payload.
+     */
+    @SuppressWarnings("unchecked")
+    static void normalizeWindowRange(final Map<String, Object> payload, final YearRewindWindow window) {
+        final Object rangeObj = payload.get("range");
+        final Map<String, Object> range = rangeObj instanceof Map<?, ?> raw
+                ? (Map<String, Object>) raw
+                : new LinkedHashMap<>();
+        range.put("start", window.startInclusive().toString());
+        range.put("endExclusive", window.endExclusive().toString());
+        range.put("lastInclusive", window.lastInclusiveDay().toString());
+        payload.put("range", range);
     }
 
     /**
@@ -162,15 +180,18 @@ public class YearRewindService {
             final Object communityObj = moments.get("community");
             if (communityObj instanceof Map<?, ?> communityRaw) {
                 final Map<String, Object> community = (Map<String, Object>) communityRaw;
-                final List<?> comments = coerceList(community.get("topReactedComments"));
-                community.put("topReactedComments", comments);
-                if (!(community.get("reactionsReceived") instanceof Number)) {
-                    community.put("reactionsReceived", 0);
+                // Prefer full comment list; fall back to legacy reacted-only field until rematerialize.
+                List<?> comments = coerceList(community.get("comments"));
+                if (comments.isEmpty()) {
+                    comments = coerceList(community.get("topReactedComments"));
                 }
+                community.put("comments", comments);
+                community.put("commentCount", comments.size());
+                community.remove("topReactedComments");
             } else {
                 final Map<String, Object> community = new LinkedHashMap<>();
-                community.put("reactionsReceived", 0);
-                community.put("topReactedComments", List.of());
+                community.put("commentCount", 0);
+                community.put("comments", List.of());
                 moments.put("community", community);
             }
         }
@@ -288,10 +309,7 @@ public class YearRewindService {
                 "eligible", true
         ));
 
-        final Map<String, Object> range = new LinkedHashMap<>();
-        range.put("start", window.startInclusive().toString());
-        range.put("endExclusive", window.endExclusive().toString());
-        range.put("lastInclusive", window.lastInclusiveDay().toString());
+        final Map<String, Object> range = canonicalRange(window);
         range.put("firstPlayed", stats.getFirstPlayed() != null ? stats.getFirstPlayed().toString() : null);
         range.put("lastPlayed", stats.getLastPlayed() != null ? stats.getLastPlayed().toString() : null);
         range.put("partial", isPartialCoverage(window, stats.getFirstPlayed(), stats.getLastPlayed()));
@@ -328,11 +346,8 @@ public class YearRewindService {
     }
 
     private Map<String, Object> buildCommunityMoments(final String steamId, final YearRewindWindow window) {
-        final long reactionsReceived = commentRepository.countReactionsReceivedInRange(
-                steamId, window.startInclusive(), window.endExclusive());
-        final List<Map<String, Object>> topComments = commentRepository
-                .findTopReactedCommentsForAuthorInRange(
-                        steamId, window.startInclusive(), window.endExclusive(), TOP_REACTED_COMMENTS_LIMIT)
+        final List<Map<String, Object>> comments = commentRepository
+                .findCommentsForAuthorInRange(steamId, window.startInclusive(), window.endExclusive())
                 .stream()
                 .map(row -> {
                     final Map<String, Object> item = new LinkedHashMap<>();
@@ -344,8 +359,8 @@ public class YearRewindService {
                 })
                 .toList();
         final Map<String, Object> community = new LinkedHashMap<>();
-        community.put("reactionsReceived", reactionsReceived);
-        community.put("topReactedComments", topComments);
+        community.put("commentCount", comments.size());
+        community.put("comments", comments);
         return community;
     }
 
@@ -395,6 +410,14 @@ public class YearRewindService {
                 "ogVariant", "rewind"
         ));
         return out;
+    }
+
+    private static Map<String, Object> canonicalRange(final YearRewindWindow window) {
+        final Map<String, Object> range = new LinkedHashMap<>();
+        range.put("start", window.startInclusive().toString());
+        range.put("endExclusive", window.endExclusive().toString());
+        range.put("lastInclusive", window.lastInclusiveDay().toString());
+        return range;
     }
 
     private Map<String, Object> yearSummary(final String steamId,

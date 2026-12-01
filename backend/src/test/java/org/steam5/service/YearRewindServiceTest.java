@@ -156,7 +156,30 @@ class YearRewindServiceTest {
         final Map<String, Object> moments = (Map<String, Object>) payload.get("moments");
         @SuppressWarnings("unchecked")
         final Map<String, Object> community = (Map<String, Object>) moments.get("community");
-        assertEquals(List.of(), community.get("topReactedComments"));
+        assertEquals(List.of(), community.get("comments"));
+        assertEquals(0, ((Number) community.get("commentCount")).intValue());
+    }
+
+    @Test
+    void normalizeWindowRange_replacesCalendarYearWithDecToDec() {
+        final Map<String, Object> range = new java.util.LinkedHashMap<>();
+        range.put("start", "2026-01-01");
+        range.put("endExclusive", "2027-01-01");
+        range.put("lastInclusive", "2026-12-31");
+        range.put("firstPlayed", "2026-01-15");
+        range.put("partial", true);
+        final Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("range", range);
+
+        YearRewindService.normalizeWindowRange(payload, YearRewindWindow.of(2026));
+
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> fixed = (Map<String, Object>) payload.get("range");
+        assertEquals("2025-12-01", fixed.get("start"));
+        assertEquals("2026-12-01", fixed.get("endExclusive"));
+        assertEquals("2026-11-30", fixed.get("lastInclusive"));
+        assertEquals("2026-01-15", fixed.get("firstPlayed"));
+        assertEquals(true, fixed.get("partial"));
     }
 
     @Test
