@@ -10,7 +10,8 @@ import {formatAwardMetric} from "@/lib/seasons";
 import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS} from "@/lib/backend";
 import {Routes} from "../../../../routes";
 import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
-import {biasCopy, type YearRewindListResponse, type YearRewindResponse} from "@/lib/yearRewind";
+import {archiveHref} from "@/lib/format";
+import {biasCopy, dayListCount, type YearRewindListResponse, type YearRewindResponse} from "@/lib/yearRewind";
 
 export const revalidate = 3600;
 
@@ -156,9 +157,9 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             <h2 id="yr-perfect">Perfect days</h2>
                             <p>
                                 Days where every generated round was an exact hit
-                                {` · ${data.stats.perfectDays}`}.
+                                {` · ${dayListCount(data.stats.perfectDayList)}`}.
                             </p>
-                            {(data.stats.perfectDayList?.length ?? 0) === 0 ? (
+                            {dayListCount(data.stats.perfectDayList) === 0 ? (
                                 <p>No perfect days in this window.</p>
                             ) : (
                                 <div className="year-rewind__table-wrap">
@@ -170,12 +171,19 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                                         </tr>
                                         </thead>
                                         <tbody>
-                                        {data.stats.perfectDayList!.map(day => (
-                                            <tr key={day.date}>
-                                                <td>{formatDate(day.date)}</td>
-                                                <td className="num">{day.points}</td>
-                                            </tr>
-                                        ))}
+                                        {data.stats.perfectDayList!.map(day => {
+                                            const href = archiveHref(day.date);
+                                            return (
+                                                <tr key={day.date}>
+                                                    <td>
+                                                        {href ? (
+                                                            <Link href={href} prefetch={false}>{formatDate(day.date)}</Link>
+                                                        ) : formatDate(day.date)}
+                                                    </td>
+                                                    <td className="num">{day.points}</td>
+                                                </tr>
+                                            );
+                                        })}
                                         </tbody>
                                     </table>
                                 </div>
@@ -186,9 +194,9 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             <h2 id="yr-flops">Flop days</h2>
                             <p>
                                 Days with {data.stats.flopDayMaxPoints ?? 6} points or fewer
-                                {` · ${data.stats.flopDays ?? data.stats.flopDayList?.length ?? 0}`}.
+                                {` · ${dayListCount(data.stats.flopDayList)}`}.
                             </p>
-                            {(data.stats.flopDayList?.length ?? 0) === 0 ? (
+                            {dayListCount(data.stats.flopDayList) === 0 ? (
                                 <p>No flop days in this window.</p>
                             ) : (
                                 <div className="year-rewind__table-wrap">
@@ -200,12 +208,19 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                                         </tr>
                                         </thead>
                                         <tbody>
-                                        {data.stats.flopDayList!.map(day => (
-                                            <tr key={day.date}>
-                                                <td>{formatDate(day.date)}</td>
-                                                <td className="num">{day.points}</td>
-                                            </tr>
-                                        ))}
+                                        {data.stats.flopDayList!.map(day => {
+                                            const href = archiveHref(day.date);
+                                            return (
+                                                <tr key={day.date}>
+                                                    <td>
+                                                        {href ? (
+                                                            <Link href={href} prefetch={false}>{formatDate(day.date)}</Link>
+                                                        ) : formatDate(day.date)}
+                                                    </td>
+                                                    <td className="num">{day.points}</td>
+                                                </tr>
+                                            );
+                                        })}
                                         </tbody>
                                     </table>
                                 </div>
@@ -270,21 +285,29 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             <h2 id="yr-community">Crowd favorites</h2>
                             <p>
                                 Reactions on your day comments
-                                {data.moments.community
-                                    ? ` · ${data.moments.community.reactionsReceived} total`
-                                    : ""}.
+                                {` · ${data.moments.community?.reactionsReceived ?? 0} total`}.
                             </p>
                             {(data.moments.community?.topReactedComments?.length ?? 0) === 0 ? (
                                 <p>No reacted comments in this window.</p>
                             ) : (
                                 <ul className="year-rewind__list">
-                                    {data.moments.community!.topReactedComments.map(c => (
-                                        <li key={c.commentId}>
-                                            <strong>{c.reactionCount} reactions</strong>
-                                            {c.gameDate ? ` · ${formatDate(c.gameDate)}` : ""}
-                                            <div className="muted">{c.body}</div>
-                                        </li>
-                                    ))}
+                                    {data.moments.community!.topReactedComments.map(c => {
+                                        const href = c.gameDate ? archiveHref(c.gameDate) : null;
+                                        return (
+                                            <li key={c.commentId}>
+                                                <strong>{c.reactionCount} reactions</strong>
+                                                {c.gameDate ? (
+                                                    <>
+                                                        {" · "}
+                                                        {href ? (
+                                                            <Link href={href} prefetch={false}>{formatDate(c.gameDate)}</Link>
+                                                        ) : formatDate(c.gameDate)}
+                                                    </>
+                                                ) : null}
+                                                <div className="muted">{c.body}</div>
+                                            </li>
+                                        );
+                                    })}
                                 </ul>
                             )}
                         </section>

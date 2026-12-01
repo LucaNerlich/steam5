@@ -13,6 +13,7 @@ export const Routes = {
     leaderboardHardest: '/review-guesser/leaderboard/hardest',
     leaderboardPerfectDays: '/review-guesser/leaderboard/perfect-days',
     archive: '/review-guesser/archive',
+    archiveDay: (date: string) => `/review-guesser/archive/${date}`,
     randomArchive: '/review-guesser/random',
     seasons: '/review-guesser/seasons',
     seasonDetail: (seasonNumber: number | string) => `/review-guesser/seasons/${seasonNumber}`,

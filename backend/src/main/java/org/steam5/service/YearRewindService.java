@@ -123,6 +123,7 @@ public class YearRewindService {
 
         try {
             final Map<String, Object> payload = objectMapper.readValue(snap.get().getPayload(), MAP_TYPE);
+            normalizeSnapshotLists(payload);
             // Keep share path current even if steamId casing/path conventions change later.
             payload.put("share", Map.of(
                     "path", "/profile/" + steamId + "/rewind/" + year,
@@ -133,6 +134,50 @@ public class YearRewindService {
             log.error("Failed to deserialize year rewind snapshot for {} / {}", steamId, year, ex);
             return Optional.of(unavailable(user, year, "not_ready"));
         }
+    }
+
+    /**
+     * Counts always follow their lists so stale snapshots (count without list) cannot
+     * disagree in the UI. Missing lists become empty — rematerialize to refill.
+     */
+    @SuppressWarnings("unchecked")
+    static void normalizeSnapshotLists(final Map<String, Object> payload) {
+        final Object statsObj = payload.get("stats");
+        if (statsObj instanceof Map<?, ?> statsRaw) {
+            final Map<String, Object> stats = (Map<String, Object>) statsRaw;
+            final List<?> perfect = coerceList(stats.get("perfectDayList"));
+            final List<?> flops = coerceList(stats.get("flopDayList"));
+            stats.put("perfectDayList", perfect);
+            stats.put("flopDayList", flops);
+            stats.put("perfectDays", perfect.size());
+            stats.put("flopDays", flops.size());
+            if (!(stats.get("flopDayMaxPoints") instanceof Number)) {
+                stats.put("flopDayMaxPoints", FLOP_DAY_MAX_POINTS);
+            }
+        }
+
+        final Object momentsObj = payload.get("moments");
+        if (momentsObj instanceof Map<?, ?> momentsRaw) {
+            final Map<String, Object> moments = (Map<String, Object>) momentsRaw;
+            final Object communityObj = moments.get("community");
+            if (communityObj instanceof Map<?, ?> communityRaw) {
+                final Map<String, Object> community = (Map<String, Object>) communityRaw;
+                final List<?> comments = coerceList(community.get("topReactedComments"));
+                community.put("topReactedComments", comments);
+                if (!(community.get("reactionsReceived") instanceof Number)) {
+                    community.put("reactionsReceived", 0);
+                }
+            } else {
+                final Map<String, Object> community = new LinkedHashMap<>();
+                community.put("reactionsReceived", 0);
+                community.put("topReactedComments", List.of());
+                moments.put("community", community);
+            }
+        }
+    }
+
+    private static List<?> coerceList(final Object value) {
+        return value instanceof List<?> list ? list : List.of();
     }
 
     /**

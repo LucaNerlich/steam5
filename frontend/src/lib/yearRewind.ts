@@ -112,3 +112,8 @@ export function biasCopy(bias: string): { title: string; detail: string } {
             };
     }
 }
+
+/** Count always follows the stored day list so header and table cannot disagree. */
+export function dayListCount(days: Array<{ date: string; points: number }> | null | undefined): number {
+    return Array.isArray(days) ? days.length : 0;
+}

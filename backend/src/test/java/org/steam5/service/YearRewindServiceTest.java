@@ -137,6 +137,29 @@ class YearRewindServiceTest {
     }
 
     @Test
+    void normalizeSnapshotLists_forcesCountsFromLists() {
+        final Map<String, Object> stats = new java.util.LinkedHashMap<>();
+        stats.put("perfectDays", 7);
+        // Stale snapshot: count without list
+        final Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("stats", stats);
+        payload.put("moments", new java.util.LinkedHashMap<>());
+
+        YearRewindService.normalizeSnapshotLists(payload);
+
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> normalized = (Map<String, Object>) payload.get("stats");
+        assertEquals(0, ((Number) normalized.get("perfectDays")).intValue());
+        assertEquals(List.of(), normalized.get("perfectDayList"));
+        assertEquals(0, ((Number) normalized.get("flopDays")).intValue());
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> moments = (Map<String, Object>) payload.get("moments");
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> community = (Map<String, Object>) moments.get("community");
+        assertEquals(List.of(), community.get("topReactedComments"));
+    }
+
+    @Test
     void listYears_marksEligibleOnlyWhenSnapshotExists() {
         final User user = user(STEAM_ID, "Alice");
         when(userRepository.findById(STEAM_ID)).thenReturn(Optional.of(user));

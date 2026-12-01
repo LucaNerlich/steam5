@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {biasCopy} from "@/lib/yearRewind";
+import {biasCopy, dayListCount} from "@/lib/yearRewind";
 
 describe("biasCopy", () => {
     it("describes high bias", () => {
@@ -12,5 +12,13 @@ describe("biasCopy", () => {
 
     it("defaults to balanced", () => {
         expect(biasCopy("BALANCED").title).toMatch(/balanced/i);
+    });
+});
+
+describe("dayListCount", () => {
+    it("uses list length, not a separate count field", () => {
+        expect(dayListCount([{date: "2026-01-01", points: 25}])).toBe(1);
+        expect(dayListCount([])).toBe(0);
+        expect(dayListCount(undefined)).toBe(0);
     });
 });
