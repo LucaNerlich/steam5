@@ -87,7 +87,7 @@ export default async function ProfilePage({params}: { params: { steamId: string 
         try {
             const res = await fetch(`${backend}/api/profile/${encodeURIComponent(steamId)}/rewind`, {
                 signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-                next: {revalidate: 3600, tags: [`profile:${steamId}`, `rewind:${steamId}`]},
+                cache: "no-store",
             });
             if (!res.ok) return null;
             return await res.json() as YearRewindListResponse;

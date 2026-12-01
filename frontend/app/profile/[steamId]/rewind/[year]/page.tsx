@@ -13,14 +13,16 @@ import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
 import {archiveHref} from "@/lib/format";
 import {biasCopy, dayListCount, type YearRewindListResponse, type YearRewindResponse} from "@/lib/yearRewind";
 
-export const revalidate = 3600;
+// Snapshots are job-written and rematerialized infrequently; never serve a stale
+// Next data-cache copy after DELETE + rematerialize (or local payload schema bumps).
+export const dynamic = "force-dynamic";
 
 type PageParams = { steamId: string; year: string };
 
 async function fetchRewind(steamId: string, year: number): Promise<YearRewindResponse | null> {
     const res = await fetch(
         `${backend}/api/profile/${encodeURIComponent(steamId)}/rewind/${year}`,
-        {signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), next: {revalidate: 3600, tags: [`profile:${steamId}`, `rewind:${steamId}:${year}`]}},
+        {signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), cache: "no-store"},
     );
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Failed to load year rewind: ${res.status}`);
@@ -30,7 +32,7 @@ async function fetchRewind(steamId: string, year: number): Promise<YearRewindRes
 async function fetchRewindList(steamId: string): Promise<YearRewindListResponse | null> {
     const res = await fetch(
         `${backend}/api/profile/${encodeURIComponent(steamId)}/rewind`,
-        {signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), next: {revalidate: 3600, tags: [`profile:${steamId}`, `rewind:${steamId}`]}},
+        {signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), cache: "no-store"},
     );
     if (res.status === 404) return null;
     if (!res.ok) return null;
@@ -55,7 +57,8 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
     return (
         <section className="container">
             <article className="year-rewind" aria-labelledby="year-rewind-title">
-                <header className="year-rewind__hero">
+                {/* div, not <header>: global header.css targets all header elements */}
+                <div className="year-rewind__hero">
                     <p className="year-rewind__kicker">{data.productName}</p>
                     <h1 id="year-rewind-title" className="year-rewind__title">{name}&apos;s {year}</h1>
                     <p className="year-rewind__subtitle">
@@ -96,7 +99,7 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             <YearRewindShareButton path={sharePath} className="year-rewind__share--inline" />
                         </div>
                     )}
-                </header>
+                </div>
 
                 {!data.available ? (
                     <div className="year-rewind__empty">

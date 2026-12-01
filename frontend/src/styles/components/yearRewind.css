@@ -7,6 +7,8 @@
 
 .year-rewind__hero {
     position: relative;
+    /* Do not inherit site-nav stacking if this ever becomes a <header> again. */
+    z-index: auto;
     overflow: hidden;
     border-radius: var(--border-radius);
     padding: 1.75rem 1.25rem;
