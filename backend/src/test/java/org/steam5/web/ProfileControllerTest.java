@@ -12,6 +12,7 @@ import org.steam5.repository.SteamAppIndexRepository;
 import org.steam5.repository.UserRepository;
 import org.steam5.service.PlayerSpotlightService;
 import org.steam5.service.SeasonService;
+import org.steam5.service.YearRewindService;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -38,6 +39,7 @@ class ProfileControllerTest {
     private SteamAppIndexRepository appIndexRepository;
     private SeasonService seasonService;
     private PlayerSpotlightService playerSpotlightService;
+    private YearRewindService yearRewindService;
     private ProfileController controller;
 
     @BeforeEach
@@ -47,12 +49,14 @@ class ProfileControllerTest {
         appIndexRepository = mock(SteamAppIndexRepository.class);
         seasonService = mock(SeasonService.class);
         playerSpotlightService = mock(PlayerSpotlightService.class);
+        yearRewindService = mock(YearRewindService.class);
         controller = new ProfileController(
                 userRepository,
                 guessRepository,
                 appIndexRepository,
                 seasonService,
-                playerSpotlightService
+                playerSpotlightService,
+                yearRewindService
         );
     }
 

@@ -1,7 +1,9 @@
 import Image from "next/image";
+import Link from "next/link";
 import {notFound} from "next/navigation";
 import type {Metadata} from "next";
 import "@/styles/components/profile.css";
+import "@/styles/components/yearRewind.css";
 import PerformanceSection from "@/components/PerformanceSection";
 import {formatDate, ordinal, placementTier} from "@/lib/format";
 import {flattenDayRounds} from "@/lib/rounds";
@@ -9,6 +11,8 @@ import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS } from "@/lib/backend";
 import {formatAwardMetric} from "@/lib/seasons";
 import {fetchLeaderboardData} from "@/lib/leaderboard";
 import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
+import {Routes} from "../../routes";
+import type {YearRewindListResponse} from "@/lib/yearRewind";
 
 type ProfileResponse = {
     steamId: string;
@@ -79,6 +83,21 @@ export default async function ProfilePage({params}: { params: { steamId: string 
     const awardSeasons = groupAwardsBySeason(awards);
     const spotlights = data.spotlights ?? [];
 
+    const rewindList = await (async (): Promise<YearRewindListResponse | null> => {
+        try {
+            const res = await fetch(`${backend}/api/profile/${encodeURIComponent(steamId)}/rewind`, {
+                signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+                next: {revalidate: 3600, tags: [`profile:${steamId}`, `rewind:${steamId}`]},
+            });
+            if (!res.ok) return null;
+            return await res.json() as YearRewindListResponse;
+        } catch {
+            return null;
+        }
+    })();
+    const eligibleRewinds = (rewindList?.years ?? []).filter(y => y.eligible);
+    const featuredRewind = eligibleRewinds[0] ?? null;
+
     // One server-side aggregate instead of shipping the whole all-time board to the browser.
     const globalHitRate = await (async (): Promise<number | null> => {
         const leaders = await fetchLeaderboardData('all', 600);
@@ -117,6 +136,19 @@ export default async function ProfilePage({params}: { params: { steamId: string 
                         </div>
                     </div>
                 </section>
+
+                {featuredRewind && (
+                    <aside className="profile__rewind-cta" aria-label="Your Year in Steam5">
+                        <p>
+                            <strong>Your Year in Steam5</strong>
+                            {" — "}view the {featuredRewind.year} summary
+                            {eligibleRewinds.length > 1 ? ` (and ${eligibleRewinds.length - 1} more)` : ""}.
+                        </p>
+                        <Link className="btn-cta" href={Routes.profileRewind(steamId, featuredRewind.year)}>
+                            Open {featuredRewind.year}
+                        </Link>
+                    </aside>
+                )}
 
                 <section aria-labelledby="stats-title">
                     <h2 id="stats-title" className="sr-only">Overall stats</h2>

@@ -656,4 +656,149 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
             GROUP BY g.steam_id
             """, nativeQuery = true)
     List<UserStatsRow> findAllTimeStatsForUser(@Param("steamId") String steamId);
+
+    interface YearStatsRow {
+        String getSteamId();
+        Long getTotalPoints();
+        Long getRounds();
+        Long getActiveDays();
+        Long getHits();
+        Long getTooHigh();
+        Long getTooLow();
+        Double getAvgPoints();
+        LocalDate getFirstPlayed();
+        LocalDate getLastPlayed();
+    }
+
+    /**
+     * Year-window aggregates for one user. {@code endExclusive} is the first day
+     * after the window (half-open {@code [startInclusive, endExclusive)}).
+     */
+    @Query(value = """
+            SELECT g.steam_id AS "steamId",
+                   SUM(g.points) AS "totalPoints",
+                   COUNT(*) AS "rounds",
+                   COUNT(DISTINCT g.game_date) AS "activeDays",
+                   SUM(CASE WHEN g.selected_bucket = g.actual_bucket THEN 1 ELSE 0 END) AS "hits",
+                   SUM(CASE WHEN
+                       CAST(NULLIF(regexp_replace(g.selected_bucket, '^(\\d+).*', '\\1'), '') AS BIGINT) >
+                       CAST(NULLIF(regexp_replace(g.actual_bucket,   '^(\\d+).*', '\\1'), '') AS BIGINT)
+                   THEN 1 ELSE 0 END) AS "tooHigh",
+                   SUM(CASE WHEN
+                       CAST(NULLIF(regexp_replace(g.selected_bucket, '^(\\d+).*', '\\1'), '') AS BIGINT) <
+                       CAST(NULLIF(regexp_replace(g.actual_bucket,   '^(\\d+).*', '\\1'), '') AS BIGINT)
+                   THEN 1 ELSE 0 END) AS "tooLow",
+                   AVG(g.points) AS "avgPoints",
+                   MIN(g.game_date) AS "firstPlayed",
+                   MAX(g.game_date) AS "lastPlayed"
+            FROM guesses g
+            WHERE g.steam_id = :steamId
+              AND g.game_date >= cast(:startInclusive as date)
+              AND g.game_date < cast(:endExclusive as date)
+            GROUP BY g.steam_id
+            """, nativeQuery = true)
+    List<YearStatsRow> findYearStatsForUser(@Param("steamId") String steamId,
+                                            @Param("startInclusive") LocalDate startInclusive,
+                                            @Param("endExclusive") LocalDate endExclusive);
+
+    @Query(value = """
+            SELECT COUNT(*)
+            FROM guesses g
+            WHERE g.steam_id = :steamId
+              AND g.game_date >= cast(:startInclusive as date)
+              AND g.game_date < cast(:endExclusive as date)
+            """, nativeQuery = true)
+    long countRoundsForUserInRange(@Param("steamId") String steamId,
+                                   @Param("startInclusive") LocalDate startInclusive,
+                                   @Param("endExclusive") LocalDate endExclusive);
+
+    @Query(value = """
+            SELECT COUNT(*)
+            FROM (
+                SELECT g.game_date AS game_date,
+                       SUM(g.points) AS day_points
+                FROM guesses g
+                WHERE g.steam_id = :steamId
+                  AND g.game_date >= cast(:startInclusive as date)
+                  AND g.game_date < cast(:endExclusive as date)
+                GROUP BY g.game_date
+            ) ud
+            JOIN (
+                SELECT p.pick_date AS game_date,
+                       COUNT(*) AS rounds_per_day
+                FROM review_game_pick p
+                GROUP BY p.pick_date
+            ) dr ON dr.game_date = ud.game_date
+            WHERE ud.day_points = 5 * dr.rounds_per_day
+            """, nativeQuery = true)
+    long countPerfectDaysForUserInRange(@Param("steamId") String steamId,
+                                        @Param("startInclusive") LocalDate startInclusive,
+                                        @Param("endExclusive") LocalDate endExclusive);
+
+    interface BestDayRow {
+        LocalDate getGameDate();
+        Long getDayPoints();
+    }
+
+    @Query(value = """
+            SELECT g.game_date AS "gameDate",
+                   SUM(g.points) AS "dayPoints"
+            FROM guesses g
+            WHERE g.steam_id = :steamId
+              AND g.game_date >= cast(:startInclusive as date)
+              AND g.game_date < cast(:endExclusive as date)
+            GROUP BY g.game_date
+            ORDER BY SUM(g.points) DESC, g.game_date ASC
+            LIMIT 1
+            """, nativeQuery = true)
+    List<BestDayRow> findBestDayForUserInRange(@Param("steamId") String steamId,
+                                               @Param("startInclusive") LocalDate startInclusive,
+                                               @Param("endExclusive") LocalDate endExclusive);
+
+    interface SignatureAppRow {
+        Long getAppId();
+        Long getRounds();
+        Double getAvgPoints();
+    }
+
+    @Query(value = """
+            SELECT g.app_id AS "appId",
+                   COUNT(*) AS "rounds",
+                   AVG(g.points) AS "avgPoints"
+            FROM guesses g
+            WHERE g.steam_id = :steamId
+              AND g.game_date >= cast(:startInclusive as date)
+              AND g.game_date < cast(:endExclusive as date)
+            GROUP BY g.app_id
+            ORDER BY COUNT(*) DESC, AVG(g.points) ASC, g.app_id ASC
+            LIMIT 1
+            """, nativeQuery = true)
+    List<SignatureAppRow> findSignatureAppForUserInRange(@Param("steamId") String steamId,
+                                                         @Param("startInclusive") LocalDate startInclusive,
+                                                         @Param("endExclusive") LocalDate endExclusive);
+
+    @Query(value = """
+            with user_dates as (
+                select distinct g.game_date
+                from guesses g
+                where g.steam_id = :steamId
+                  and g.game_date >= cast(:startInclusive as date)
+                  and g.game_date < cast(:endExclusive as date)
+            ),
+            grouped as (
+                select game_date,
+                       game_date - (row_number() over (order by game_date))::int as grp
+                from user_dates
+            ),
+            runs as (
+                select count(*)::int as len
+                from grouped
+                group by grp
+            )
+            select coalesce(max(len), 0)
+            from runs
+            """, nativeQuery = true)
+    int findLongestStreakForUserInRange(@Param("steamId") String steamId,
+                                        @Param("startInclusive") LocalDate startInclusive,
+                                        @Param("endExclusive") LocalDate endExclusive);
 }
