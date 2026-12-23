@@ -69,6 +69,9 @@ public class RoundPresenceService {
 
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<WebSocketSession>> sessionsByScope =
             new ConcurrentHashMap<>();
+
+    /** Per-scope broadcast monitors so snapshot computation and send never interleave out of order. */
+    private final ConcurrentHashMap<String, Object> broadcastMonitors = new ConcurrentHashMap<>();
     /** Send-serializing wrapper per session id; the registry itself holds raw sessions. */
     private final ConcurrentHashMap<String, WebSocketSession> sendSessions = new ConcurrentHashMap<>();
     private final AtomicInteger globalConnections = new AtomicInteger();
@@ -241,6 +244,13 @@ public class RoundPresenceService {
      */
     public void broadcastSnapshot(final String scopeKey) {
         if (scopeKey == null) return;
+        final Object monitor = broadcastMonitors.computeIfAbsent(scopeKey, k -> new Object());
+        synchronized (monitor) {
+            broadcastSnapshotLocked(scopeKey);
+        }
+    }
+
+    private void broadcastSnapshotLocked(final String scopeKey) {
         final CopyOnWriteArrayList<WebSocketSession> list = sessionsByScope.get(scopeKey);
         if (list == null || list.isEmpty()) return;
 
