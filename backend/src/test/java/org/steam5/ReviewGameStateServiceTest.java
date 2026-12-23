@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -204,6 +205,43 @@ public class ReviewGameStateServiceTest {
             final List<ReviewGamePick> waiterPicks = waiter.get(3, TimeUnit.SECONDS);
             assertFalse(winnerPicks.isEmpty());
             assertEquals(winnerPicks, waiterPicks);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void waiterIsReleasedWhenTheLeaderAbortsWithAnError() throws Exception {
+        final CountDownLatch validationStarted = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            if (validationStarted.getCount() > 0) {
+                validationStarted.countDown();
+                release.await(5, TimeUnit.SECONDS);
+            }
+            throw new AssertionError("leader aborted");
+        }).when(detailsFetcher).fetchForAppId(anyLong());
+
+        final ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            final Future<List<ReviewGamePick>> leader = executor.submit(service::generateDailyPicks);
+            assertTrue(validationStarted.await(2, TimeUnit.SECONDS));
+            final Future<List<ReviewGamePick>> waiter = executor.submit(service::generateDailyPicks);
+            Thread.sleep(200);
+            release.countDown();
+            try {
+                leader.get(3, TimeUnit.SECONDS);
+                fail("leader should abort with the Error");
+            } catch (ExecutionException expected) {
+                assertTrue(expected.getCause() instanceof AssertionError);
+            }
+            try {
+                waiter.get(3, TimeUnit.SECONDS);
+                fail("waiter must not hang on the leader's Error");
+            } catch (ExecutionException expected) {
+                assertTrue(expected.getCause() instanceof AssertionError);
+            }
         } finally {
             release.countDown();
             executor.shutdownNow();

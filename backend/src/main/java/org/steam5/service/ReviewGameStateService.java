@@ -38,7 +38,11 @@ public class ReviewGameStateService {
      * of polling on a fixed timeout while 1s-spaced Steam calls are still running.
      */
     private final Object generationGate = new Object();
-    private CompletableFuture<List<ReviewGamePick>> inFlight;
+    private InFlight inFlight;
+
+    /** The generation result waiters can join, tagged with the UTC day it produces. */
+    private record InFlight(LocalDate day, CompletableFuture<List<ReviewGamePick>> result) {
+    }
 
     // Owned here, not by the Quartz job: /today, /weekly and /monthly also generate picks,
     // and the Steam5DailyPicksMissing alert means "picks are available", not "the job ran".
@@ -87,11 +91,11 @@ public class ReviewGameStateService {
         // The advisory lock is taken only after Steam selection, so serialize the whole
         // generation in this JVM; concurrent callers join the in-flight generation so they
         // get its actual result instead of polling on a fixed timeout.
-        final CompletableFuture<List<ReviewGamePick>> flight;
+        final InFlight flight;
         final boolean leader;
         synchronized (generationGate) {
             if (inFlight == null) {
-                inFlight = new CompletableFuture<>();
+                inFlight = new InFlight(today, new CompletableFuture<>());
                 leader = true;
             } else {
                 leader = false;
@@ -99,14 +103,30 @@ public class ReviewGameStateService {
             flight = inFlight;
         }
         if (!leader) {
-            return awaitGeneration(flight, today);
+            if (!flight.day().equals(today)) {
+                // A generation for a previous UTC day is still running; wait for it so
+                // generation stays serialized, then retry today instead of returning yesterday's picks.
+                if (!awaitFlightFinished(flight.result())) {
+                    try {
+                        return waitForPicks(today);
+                    } finally {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return generateDailyPicks();
+            }
+            return awaitGeneration(flight.result(), today);
         }
         try {
             final List<ReviewGamePick> result = generateTodayPicks(today);
-            flight.complete(result);
+            flight.result().complete(result);
             return result;
         } catch (RuntimeException e) {
-            flight.completeExceptionally(e);
+            flight.result().completeExceptionally(e);
+            throw e;
+        } catch (Error e) {
+            // Complete on Error too, or waiters already blocked in get() would never wake up.
+            flight.result().completeExceptionally(e);
             throw e;
         } finally {
             synchronized (generationGate) {
@@ -114,6 +134,19 @@ public class ReviewGameStateService {
                     inFlight = null;
                 }
             }
+        }
+    }
+
+    /** Waits for another day's in-flight generation to finish; false when interrupted. */
+    private boolean awaitFlightFinished(final CompletableFuture<List<ReviewGamePick>> flight) {
+        try {
+            flight.get();
+            return true;
+        } catch (InterruptedException e) {
+            return false;
+        } catch (ExecutionException ignored) {
+            // The leader's failure is reported to that day's callers; we just retry our own day.
+            return true;
         }
     }
 
@@ -125,11 +158,16 @@ public class ReviewGameStateService {
             recordPicksAvailable(concurrent);
             return concurrent;
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return waitForPicks(today);
+            // Poll with the interrupt flag cleared, then restore it so the caller still sees it.
+            try {
+                return waitForPicks(today);
+            } finally {
+                Thread.currentThread().interrupt();
+            }
         } catch (ExecutionException e) {
             final Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtime) throw runtime;
+            if (cause instanceof Error error) throw error;
             throw new IllegalStateException("Pick generation failed", cause);
         }
     }
