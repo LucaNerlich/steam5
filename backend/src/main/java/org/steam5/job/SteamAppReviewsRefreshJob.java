@@ -10,6 +10,7 @@ import org.steam5.repository.SteamAppReviewsRepository;
 import org.steam5.service.DomainCacheEvictor;
 import org.steam5.service.SteamAppReviewsFetcher;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -61,6 +62,10 @@ public class SteamAppReviewsRefreshJob implements Job {
                     final boolean success = fetcher.fetchForAppId(appId, false);
                     if (success) {
                         refreshed++;
+                    } else {
+                        // No totals means nothing was saved; rotate the row so a pile of
+                        // delisted apps cannot starve the rest of the nightly queue.
+                        reviewsRepository.touchUpdatedAt(appId, OffsetDateTime.now());
                     }
                 } catch (SteamApiException sae) {
                     // Respect rate limiting: abort job on 429
