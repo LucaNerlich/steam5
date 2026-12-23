@@ -87,6 +87,21 @@ public class User {
     @Column(name = "token_not_valid_before")
     private OffsetDateTime tokenNotValidBefore;
 
+    /** Display name: persona name when non-blank, else the Steam ID. */
+    public String displayName() {
+        return (personaName != null && !personaName.isBlank()) ? personaName : steamId;
+    }
+
+    /** Avatar URL: full-size when non-blank, else the small avatar. */
+    public String displayAvatar() {
+        return (avatarFull != null && !avatarFull.isBlank()) ? avatarFull : avatar;
+    }
+
+    /** Avatar blurdata: full-size when non-blank, else the small blurdata. */
+    public String displayAvatarBlurdata() {
+        return (blurdataAvatarFull != null && !blurdataAvatarFull.isBlank()) ? blurdataAvatarFull : blurdataAvatar;
+    }
+
     @PrePersist
     public void prePersist() {
         if (createdAt == null) createdAt = OffsetDateTime.now();

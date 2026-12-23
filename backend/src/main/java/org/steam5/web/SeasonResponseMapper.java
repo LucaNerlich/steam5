@@ -57,7 +57,7 @@ class SeasonResponseMapper {
                             result.getCategory().getLabel(),
                             result.getPlacementLevel(),
                             result.getSteamId(),
-                            userDisplayName(user, result.getSteamId()),
+                            user != null ? user.displayName() : result.getSteamId(),
                             user != null ? user.getAvatarFull() : null,
                             user != null ? user.getBlurdataAvatarFull() : null,
                             result.getMetricValue(),
@@ -82,7 +82,7 @@ class SeasonResponseMapper {
             result.add(new SeasonController.PlayerHighlight(
                     i + 1,
                     stat.steamId(),
-                    userDisplayName(user, stat.steamId()),
+                    user != null ? user.displayName() : stat.steamId(),
                     user != null ? user.getAvatarFull() : null,
                     user != null ? user.getBlurdataAvatarFull() : null,
                     user != null ? user.getProfileUrl() : null,
@@ -99,11 +99,4 @@ class SeasonResponseMapper {
         return result;
     }
 
-    private static String userDisplayName(final User user, final String fallback) {
-        if (user == null) return fallback;
-        if (user.getPersonaName() != null && !user.getPersonaName().isBlank()) {
-            return user.getPersonaName();
-        }
-        return fallback;
-    }
 }

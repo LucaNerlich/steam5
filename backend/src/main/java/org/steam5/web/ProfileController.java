@@ -85,9 +85,9 @@ public class ProfileController {
                 ? streakStats.getLongestStreak() : 0L;
 
         final java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
-        final String personaName = (user.getPersonaName() != null && !user.getPersonaName().isBlank()) ? user.getPersonaName() : user.getSteamId();
-        final String avatar = (user.getAvatarFull() != null && !user.getAvatarFull().isBlank()) ? user.getAvatarFull() : user.getAvatar();
-        final String avatarBlurdata = (user.getBlurdataAvatarFull() != null && !user.getBlurdataAvatarFull().isBlank()) ? user.getBlurdataAvatarFull() : user.getBlurdataAvatar();
+        final String personaName = user.displayName();
+        final String avatar = user.displayAvatar();
+        final String avatarBlurdata = user.displayAvatarBlurdata();
 
         out.put("steamId", user.getSteamId());
         out.put("personaName", personaName);
