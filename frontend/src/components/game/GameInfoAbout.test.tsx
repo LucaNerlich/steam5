@@ -39,7 +39,7 @@ describe('GameInfoAbout', () => {
     });
 
     it('drops an img whose scheme is not lower-case', () => {
-        // isSafeUrl lowercases the scheme; normalizeToHttps does not, and returned "".
+        // isSafeUrl lowercases the scheme; normalizeHttpsUrl does not, and returned "".
         const html = renderToStaticMarkup(
             <GameInfoAbout html={'<p>Hi</p><img src="HTTPS://cdn.example/x.png" alt="x"/>'}/>,
         );

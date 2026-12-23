@@ -1,6 +1,8 @@
 /**
- * Normalizes a publisher-supplied URL to absolute https, upgrading http:// and
- * protocol-relative values and rejecting other schemes with "".
+ * Normalizes a publisher-supplied URL for media sources: upgrades http:// and protocol-relative
+ * values to https, returns "" for other explicit schemes (including mixed-case https), and passes
+ * anything else — relative URLs included — through unchanged. Callers must still require an
+ * absolute https result before using it in next/image or a video source.
  */
 export function normalizeHttpsUrl(url: string | null | undefined): string {
     if (!url) return "";
