@@ -134,13 +134,15 @@ describe('insertMentionIntoBody', () => {
         });
     });
 
-    it('inserts a separating space when the following character is not whitespace', () => {
-        const result = insertMentionIntoBody('hi @al, see', 6, snippet, 1000);
-
-        expect(result).toEqual({
-            value: `hi ${snippet} , see`,
-            caret: `hi ${snippet} `.length,
+    it('keeps trailing punctuation attached and still separates a following word', () => {
+        const beforeComma = insertMentionIntoBody('hi @al, see', 6, snippet, 1000);
+        expect(beforeComma).toEqual({
+            value: `hi ${snippet}, see`,
+            caret: `hi ${snippet}`.length,
         });
+
+        const beforeWord = insertMentionIntoBody('hi @al and more', 6, snippet, 1000);
+        expect(beforeWord?.value).toBe(`hi ${snippet} and more`);
     });
 
     it('refuses an insertion that would exceed the body limit', () => {
