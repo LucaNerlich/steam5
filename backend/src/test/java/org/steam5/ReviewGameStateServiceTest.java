@@ -181,6 +181,36 @@ public class ReviewGameStateServiceTest {
     }
 
     @Test
+    void concurrentCallerReceivesTheInFlightGenerationResult() throws Exception {
+        final CountDownLatch validationStarted = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            if (validationStarted.getCount() > 0) {
+                validationStarted.countDown();
+                release.await(5, TimeUnit.SECONDS);
+            }
+            return true;
+        }).when(detailsFetcher).fetchForAppId(anyLong());
+
+        final ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            final Future<List<ReviewGamePick>> winner = executor.submit(service::generateDailyPicks);
+            assertTrue(validationStarted.await(2, TimeUnit.SECONDS));
+            final Future<List<ReviewGamePick>> waiter = executor.submit(service::generateDailyPicks);
+            // Let the waiter reach the in-flight join before the leader finishes.
+            Thread.sleep(200);
+            release.countDown();
+            final List<ReviewGamePick> winnerPicks = winner.get(3, TimeUnit.SECONDS);
+            final List<ReviewGamePick> waiterPicks = waiter.get(3, TimeUnit.SECONDS);
+            assertFalse(winnerPicks.isEmpty());
+            assertEquals(winnerPicks, waiterPicks);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void generateDailyPicks_recordsSuccessWhenAnotherInstanceHoldsTheLock() throws Exception {
         // Every replica fires the 00:01 trigger; all but one lose the advisory lock. The
         // loser must still advance its gauge, or Steam5DailyPicksMissing fires on it daily.

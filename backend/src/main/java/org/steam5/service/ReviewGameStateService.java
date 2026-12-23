@@ -21,6 +21,8 @@ import org.steam5.repository.SteamAppReviewsRepository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.IntStream;
 
 @Service
@@ -30,8 +32,13 @@ public class ReviewGameStateService {
 
     public static final int MIN_BUCKET_BOUND = 1;
 
-    /** One in-JVM generator at a time: the DB advisory lock only guards the short persist. */
-    private final java.util.concurrent.atomic.AtomicBoolean generating = new java.util.concurrent.atomic.AtomicBoolean(false);
+    /**
+     * One in-JVM generator at a time: the DB advisory lock only guards the short persist.
+     * Concurrent callers join the in-flight generation so they get its real result instead
+     * of polling on a fixed timeout while 1s-spaced Steam calls are still running.
+     */
+    private final Object generationGate = new Object();
+    private CompletableFuture<List<ReviewGamePick>> inFlight;
 
     // Owned here, not by the Quartz job: /today, /weekly and /monthly also generate picks,
     // and the Steam5DailyPicksMissing alert means "picks are available", not "the job ran".
@@ -78,84 +85,125 @@ public class ReviewGameStateService {
         }
 
         // The advisory lock is taken only after Steam selection, so serialize the whole
-        // generation in this JVM; concurrent callers wait outside any transaction.
-        if (!generating.compareAndSet(false, true)) {
-            final List<ReviewGamePick> concurrent = waitForPicks(today);
-            recordPicksAvailable(concurrent);
-            return concurrent;
+        // generation in this JVM; concurrent callers join the in-flight generation so they
+        // get its actual result instead of polling on a fixed timeout.
+        final CompletableFuture<List<ReviewGamePick>> flight;
+        final boolean leader;
+        synchronized (generationGate) {
+            if (inFlight == null) {
+                inFlight = new CompletableFuture<>();
+                leader = true;
+            } else {
+                leader = false;
+            }
+            flight = inFlight;
+        }
+        if (!leader) {
+            return awaitGeneration(flight, today);
         }
         try {
-            final List<ReviewGamePick> recheck = pickRepository.findByPickDate(today);
-            if (!recheck.isEmpty()) {
-                // Another instance (or an earlier caller) generated the day; its rows are the
-                // success signal this instance must also report, or its gauge never advances.
-                recordPicksAvailable(recheck);
-                return recheck;
-            }
-
-            // Exclusion window parameterized
-            final int doNotRepeatDays = Math.max(0, config.getDoNotRepeatDays());
-            final LocalDate excludeSince = doNotRepeatDays >= 36500 ? LocalDate.of(1970, MIN_BUCKET_BOUND, MIN_BUCKET_BOUND) : today.minusDays(doNotRepeatDays);
-
-            // Candidate selection and Steam validation run without a transaction: a slow
-            // details/reviews API must not pin a Hikari connection or hold the day lock.
-            final List<ReviewGamePick> picks = selectPicks(today, excludeSince);
-            if (picks.isEmpty()) {
-                // A full generation pass produced no picks (e.g. Steam API outage). Do
-                // NOT record the daily lock row — later requests can retry the day.
-                log.warn("Pick generation produced no picks for {}; day remains unlocked for later retry", today);
-                return List.of();
-            }
-
-            // Shuffle picks to avoid deterministic bucket order per round, then assign
-            // the player-visible round index (1..n) AFTER the shuffle so statistics
-            // round labels match the order actually served to players.
-            Collections.shuffle(picks);
-            for (int i = 0; i < picks.size(); i++) {
-                final ReviewGamePick pick = picks.get(i);
-                pick.setRoundIndex(i + 1);
-                final int totalReviews = getTotalReviewCountForApp(pick.getAppId());
-                pick.recordAnswer(totalReviews, inferBucket(totalReviews));
-            }
-
-            // Short transaction: acquire the advisory lock, re-check for a concurrent
-            // winner, then write the picks and the lock row. No HTTP call runs in here.
-            final TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-            final List<ReviewGamePick> saved = transaction.execute(status -> {
-                if (!pickRepository.tryAcquire(today.toString())) {
-                    return null;
-                }
-                final List<ReviewGamePick> concurrent = pickRepository.findByPickDate(today);
-                if (!concurrent.isEmpty()) {
-                    return concurrent;
-                }
-                final List<ReviewGamePick> inserted = pickRepository.saveAll(picks);
-                return inserted;
-            });
-            if (saved == null) {
-                // Another instance holds the lock; wait outside any transaction. Its rows are
-                // this instance's success signal too, or this replica's gauge never advances.
-                final List<ReviewGamePick> peer = waitForPicks(today);
-                recordPicksAvailable(peer);
-                return peer;
-            }
-
-            log.info("Generated {} review-game picks for {}", saved.size(), today);
-            saved.forEach(this::enrichPickedApp);
-            // The details refresh above replaces the screenshot rows, so enqueue the blurhash
-            // pass only after it has written them. The listener is AFTER_COMMIT, hence the
-            // short surrounding transaction.
-            transaction.executeWithoutResult(status -> saved.forEach(p ->
-                    eventPublisher.publishEvent(new BlurhashEncodeRequested(p.getAppId(), null, BlurhashEnqueueListener.Type.SCREENSHOT))));
-            cacheEvictor.evictReviewGameState();
-            // Only a real generation advances the "picks are available" gauges: reads that
-            // return today's existing picks (every /today and /guess-auth call) must not
-            // keep Steam5DailyPicksMissing green through a generation outage.
-            recordPicksAvailable(saved);
-            return saved;
+            final List<ReviewGamePick> result = generateTodayPicks(today);
+            flight.complete(result);
+            return result;
+        } catch (RuntimeException e) {
+            flight.completeExceptionally(e);
+            throw e;
         } finally {
-            generating.set(false);
+            synchronized (generationGate) {
+                if (inFlight == flight) {
+                    inFlight = null;
+                }
+            }
         }
+    }
+
+    /** Waits for the in-JVM leader's generation; falls back to polling once interrupted. */
+    private List<ReviewGamePick> awaitGeneration(final CompletableFuture<List<ReviewGamePick>> flight,
+                                                 final LocalDate today) {
+        try {
+            final List<ReviewGamePick> concurrent = flight.get();
+            recordPicksAvailable(concurrent);
+            return concurrent;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return waitForPicks(today);
+        } catch (ExecutionException e) {
+            final Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            throw new IllegalStateException("Pick generation failed", cause);
+        }
+    }
+
+    /** Generates today's picks; only the in-JVM leader runs this. */
+    private List<ReviewGamePick> generateTodayPicks(final LocalDate today) {
+        final List<ReviewGamePick> recheck = pickRepository.findByPickDate(today);
+        if (!recheck.isEmpty()) {
+            // Another instance (or an earlier caller) generated the day; its rows are the
+            // success signal this instance must also report, or its gauge never advances.
+            recordPicksAvailable(recheck);
+            return recheck;
+        }
+
+        // Exclusion window parameterized
+        final int doNotRepeatDays = Math.max(0, config.getDoNotRepeatDays());
+        final LocalDate excludeSince = doNotRepeatDays >= 36500 ? LocalDate.of(1970, MIN_BUCKET_BOUND, MIN_BUCKET_BOUND) : today.minusDays(doNotRepeatDays);
+
+        // Candidate selection and Steam validation run without a transaction: a slow
+        // details/reviews API must not pin a Hikari connection or hold the day lock.
+        final List<ReviewGamePick> picks = selectPicks(today, excludeSince);
+        if (picks.isEmpty()) {
+            // A full generation pass produced no picks (e.g. Steam API outage). Do
+            // NOT record the daily lock row — later requests can retry the day.
+            log.warn("Pick generation produced no picks for {}; day remains unlocked for later retry", today);
+            return List.of();
+        }
+
+        // Shuffle picks to avoid deterministic bucket order per round, then assign
+        // the player-visible round index (1..n) AFTER the shuffle so statistics
+        // round labels match the order actually served to players.
+        Collections.shuffle(picks);
+        for (int i = 0; i < picks.size(); i++) {
+            final ReviewGamePick pick = picks.get(i);
+            pick.setRoundIndex(i + 1);
+            final int totalReviews = getTotalReviewCountForApp(pick.getAppId());
+            pick.recordAnswer(totalReviews, inferBucket(totalReviews));
+        }
+
+        // Short transaction: acquire the advisory lock, re-check for a concurrent
+        // winner, then write the picks and the lock row. No HTTP call runs in here.
+        final TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        final List<ReviewGamePick> saved = transaction.execute(status -> {
+            if (!pickRepository.tryAcquire(today.toString())) {
+                return null;
+            }
+            final List<ReviewGamePick> concurrent = pickRepository.findByPickDate(today);
+            if (!concurrent.isEmpty()) {
+                return concurrent;
+            }
+            final List<ReviewGamePick> inserted = pickRepository.saveAll(picks);
+            return inserted;
+        });
+        if (saved == null) {
+            // Another instance holds the lock; wait outside any transaction. Its rows are
+            // this instance's success signal too, or this replica's gauge never advances.
+            final List<ReviewGamePick> peer = waitForPicks(today);
+            recordPicksAvailable(peer);
+            return peer;
+        }
+
+        log.info("Generated {} review-game picks for {}", saved.size(), today);
+        saved.forEach(this::enrichPickedApp);
+        // The details refresh above replaces the screenshot rows, so enqueue the blurhash
+        // pass only after it has written them. The listener is AFTER_COMMIT, hence the
+        // short surrounding transaction.
+        transaction.executeWithoutResult(status -> saved.forEach(p ->
+                eventPublisher.publishEvent(new BlurhashEncodeRequested(p.getAppId(), null, BlurhashEnqueueListener.Type.SCREENSHOT))));
+        cacheEvictor.evictReviewGameState();
+        // Only a real generation advances the "picks are available" gauges: reads that
+        // return today's existing picks (every /today and /guess-auth call) must not
+        // keep Steam5DailyPicksMissing green through a generation outage.
+        recordPicksAvailable(saved);
+        return saved;
     }
 
     /** Polls for another generator's picks without holding a transaction or connection. */
