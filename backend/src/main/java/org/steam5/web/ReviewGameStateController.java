@@ -652,7 +652,7 @@ public class ReviewGameStateController {
     }
 
     @GetMapping("/history/always-pick")
-    @Cacheable(value = "review-game", key = "'always-pick-hist:' + (#from != null && !#from.isBlank() ? #from : 'min') + ':' + (#to != null && !#to.isBlank() ? #to : 'max')", unless = CACHE_ONLY_2XX)
+    @Cacheable(value = "review-game", key = "'always-pick-hist:' + (#from != null && !#from.isBlank() ? #from : 'min') + ':' + (#to != null && !#to.isBlank() ? #to : 'max')", condition = "(#from == null || #from.isBlank()) && (#to == null || #to.isBlank())", unless = CACHE_ONLY_2XX)
     public ResponseEntity<HistoricalAlwaysPickResponse> alwaysPickHistory(
             @RequestParam(value = "from", required = false) String from,
             @RequestParam(value = "to", required = false) String to) {
