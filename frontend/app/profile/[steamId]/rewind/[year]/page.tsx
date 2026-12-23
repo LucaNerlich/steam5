@@ -14,9 +14,9 @@ import {archiveHref} from "@/lib/format";
 import {
     biasCopy,
     dayListCount,
+    fetchRewindList,
     formatRewindWindow,
     rewindComments,
-    type YearRewindListResponse,
     type YearRewindResponse,
 } from "@/lib/yearRewind";
 
@@ -34,16 +34,6 @@ async function fetchRewind(steamId: string, year: number): Promise<YearRewindRes
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Failed to load year rewind: ${res.status}`);
     return await res.json() as YearRewindResponse;
-}
-
-async function fetchRewindList(steamId: string): Promise<YearRewindListResponse | null> {
-    const res = await fetch(
-        `${backend}/api/profile/${encodeURIComponent(steamId)}/rewind`,
-        {signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), cache: "no-store"},
-    );
-    if (res.status === 404) return null;
-    if (!res.ok) return null;
-    return await res.json() as YearRewindListResponse;
 }
 
 export default async function YearRewindPage({params}: { params: Promise<PageParams> }) {
