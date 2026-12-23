@@ -6,7 +6,11 @@ vi.mock('next/cache', () => ({
     revalidateTag: vi.fn(),
 }));
 
-import {POST} from './route';
+/** The route and BACKEND_ORIGIN read their env at module scope, so each case loads a fresh copy. */
+async function loadRoute() {
+    vi.resetModules();
+    return await import('./route');
+}
 
 describe('POST', () => {
     beforeEach(() => {
@@ -23,6 +27,7 @@ describe('POST', () => {
     });
 
     it('never sends the session credential to a disallowed HTTP backend', async () => {
+        const {POST} = await loadRoute();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const request = new NextRequest('https://steam5.org/api/auth/logout', {
             method: 'POST',
@@ -41,6 +46,7 @@ describe('POST', () => {
 
     it('relays the client IP on the token revocation call', async () => {
         vi.stubEnv('NEXT_PUBLIC_API_DOMAIN', 'https://api.example.com');
+        const {POST} = await loadRoute();
         vi.mocked(fetch).mockResolvedValue(new Response(null, {status: 200}));
         const request = new NextRequest('https://steam5.org/api/auth/logout', {
             method: 'POST',
@@ -59,6 +65,7 @@ describe('POST', () => {
 
     it('logs a non-2xx revocation and still completes the best-effort logout', async () => {
         vi.stubEnv('NEXT_PUBLIC_API_DOMAIN', 'https://api.example.com');
+        const {POST} = await loadRoute();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         vi.mocked(fetch).mockResolvedValue(new Response(null, {status: 429}));
         const request = new NextRequest('https://steam5.org/api/auth/logout', {
@@ -74,6 +81,7 @@ describe('POST', () => {
     });
 
     it('rejects a cross-site logout before touching the session', async () => {
+        const {POST} = await loadRoute();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const request = new NextRequest('https://steam5.org/api/auth/logout', {
             method: 'POST',

@@ -1,7 +1,6 @@
 import {NextRequest, NextResponse} from 'next/server';
 import {cookies} from 'next/headers';
-import {BACKEND_ORIGIN, forwardedForHeaders} from '@/lib/backend';
-import {allowedBackendOrigin} from '@/lib/requestOrigin';
+import {BACKEND_ORIGIN, bearerAuthHeaders, forwardedForHeaders} from '@/lib/backend';
 
 // Per-user, short-lived — must never be cached by Next, a CDN, or a proxy.
 const NO_STORE = {"Cache-Control": "private, no-store"} as const;
@@ -40,7 +39,8 @@ export async function POST(request: NextRequest) {
     // backend never leaves the host, and explicitly allow-listed internal
     // origins (ALLOWED_BACKEND_ORIGINS) are trusted, so both are exempt from
     // the HTTPS requirement.
-    if (!allowedBackendOrigin(BACKEND_ORIGIN)) {
+    const authHeaders = bearerAuthHeaders(token);
+    if (!authHeaders) {
         console.error('[ws-ticket] Backend origin must use HTTPS in production (or be listed in ALLOWED_BACKEND_ORIGINS):', BACKEND_ORIGIN);
         return NextResponse.json({ticket: null}, {status: 200, headers: NO_STORE});
     }
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
         const res = await fetch(`${BACKEND_ORIGIN}/api/ws/ticket`, {
             method: 'POST',
             headers: {
-                authorization: `Bearer ${token}`,
+                ...authHeaders,
                 accept: 'application/json',
                 'content-type': 'application/json',
                 ...forwardedForHeaders(request),

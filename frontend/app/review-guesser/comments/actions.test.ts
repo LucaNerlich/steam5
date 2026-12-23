@@ -5,7 +5,13 @@ vi.mock('next/headers', () => ({
     cookies: async () => ({get: cookieGet}),
 }));
 
-import {postCommentAction} from './actions';
+let postCommentAction: typeof import('./actions').postCommentAction;
+
+/** The action and BACKEND_ORIGIN read their env at module scope, so each case loads a fresh copy. */
+async function loadActions() {
+    vi.resetModules();
+    ({postCommentAction} = await import('./actions'));
+}
 
 const BACKEND = 'http://backend.test';
 
@@ -26,11 +32,12 @@ function mockResponse(status: number, body: unknown) {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-beforeEach(() => {
+beforeEach(async () => {
     process.env.NEXT_PUBLIC_API_DOMAIN = BACKEND;
     cookieGet.mockReset();
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
+    await loadActions();
 });
 
 afterEach(() => {
@@ -43,6 +50,7 @@ describe('postCommentAction backend origin', () => {
         vi.stubEnv('NODE_ENV', 'production');
         process.env.NEXT_PUBLIC_API_DOMAIN = 'http://evil.example:8080';
         cookieGet.mockReturnValue({value: 'token'});
+        await loadActions();
 
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -57,6 +65,7 @@ describe('postCommentAction backend origin', () => {
         vi.stubEnv('NODE_ENV', 'production');
         process.env.NEXT_PUBLIC_API_DOMAIN = 'https://api.example.com';
         cookieGet.mockReturnValue({value: 'token'});
+        await loadActions();
         fetchMock.mockResolvedValueOnce(mockResponse(200, {id: 1}));
 
         await postCommentAction(undefined, form('2026-07-31', 'hi'));
