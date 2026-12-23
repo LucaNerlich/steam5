@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 import org.steam5.config.CorsConfig;
 import org.steam5.service.PresenceMetrics;
 import org.steam5.service.PresenceRateLimiter;
@@ -195,7 +196,7 @@ public class PresenceHandshakeInterceptor implements HandshakeInterceptor {
                 .build()
                 .getQueryParams()
                 .get(name);
-        return (values != null && !values.isEmpty()) ? values.get(0) : null;
+        return (values != null && !values.isEmpty()) ? UriUtils.decode(values.get(0), StandardCharsets.UTF_8) : null;
     }
 
     /**
