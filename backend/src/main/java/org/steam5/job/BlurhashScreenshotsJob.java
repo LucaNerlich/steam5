@@ -105,6 +105,7 @@ public class BlurhashScreenshotsJob implements Job {
                     .map(IngestState::getLastAppId)
                     .orElse(0L);
             boolean more = true;
+            boolean exhaustedShortPage = false;
             while (more && scanned < batchLimit) {
                 final List<Screenshot> batch = screenshotRepository.findPageWithoutBlurhash(cursorId, PageRequest.of(0, pageSize));
                 if (batch.isEmpty()) {
@@ -115,11 +116,13 @@ public class BlurhashScreenshotsJob implements Job {
                     }
                     break;
                 }
+                int processedInPage = 0;
                 for (Screenshot screenshot : batch) {
                     if (scanned >= batchLimit) {
                         break;
                     }
                     scanned++;
+                    processedInPage++;
                     cursorId = screenshot.getId(); // advance cursor to last scanned screenshot
                     // Persist as it advances, including for rows that fail to encode, so a
                     // permanently failing row cannot block the head of the queue next run.
@@ -131,17 +134,18 @@ public class BlurhashScreenshotsJob implements Job {
                     encoded += c.encoded;
                     failed += c.failed;
                 }
-                if (batch.size() < pageSize && scanned < batchLimit) {
-                    // A short page means the queue is exhausted even though we never saw an
-                    // empty page; reset now so the next run does not start past the end.
+                if (batch.size() < pageSize && processedInPage == batch.size()) {
+                    // A short page consumed in full means the queue is exhausted even though we
+                    // never saw an empty page; reset now so the next run does not start past the end.
                     if (cursorId > 0L) {
                         ingestStateRepository.upsert(CURSOR_ID, 0L, OffsetDateTime.now());
                     }
+                    exhaustedShortPage = true;
                     break;
                 }
                 more = (batch.size() == pageSize) && scanned < batchLimit;
             }
-            if (scanned >= batchLimit) {
+            if (scanned >= batchLimit && !exhaustedShortPage) {
                 log.info("BlurhashScreenshotsJob batch limit reached ({}); remaining work deferred to next run", batchLimit);
             }
         } catch (Exception e) {
