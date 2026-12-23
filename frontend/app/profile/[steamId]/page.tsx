@@ -29,7 +29,7 @@ type ProfileResponse = {
         avgPoints: number;
         perfectDays: number;
     };
-    streaks?: {
+    streaks: {
         current: number;
         longest: number;
     };
@@ -213,7 +213,7 @@ export default async function ProfilePage({params}: { params: { steamId: string 
                 </section>
 
                 <PerformanceSection rounds={flattenDayRounds(allDays)} globalHitRate={globalHitRate} todayUtc={todayStr}
-                                    currentStreak={data.streaks?.current} longestStreak={data.streaks?.longest} />
+                                    currentStreak={data.streaks.current} longestStreak={data.streaks.longest} />
 
                 <section aria-labelledby="days-title">
                     <h2 id="days-title">Review Guesser — Rounds by day</h2>

@@ -19,8 +19,8 @@ export default function PerformanceSection({rounds, globalHitRate = null, todayU
     rounds: FlatRound[];
     globalHitRate?: number | null;
     todayUtc: string;
-    currentStreak?: number;
-    longestStreak?: number;
+    currentStreak: number;
+    longestStreak: number;
 }): React.ReactElement | null {
     if (rounds.length === 0) return null;
 
@@ -32,7 +32,7 @@ export default function PerformanceSection({rounds, globalHitRate = null, todayU
                 <PointsByRoundChart rounds={rounds} todayUtc={todayUtc} />
                 <OutcomeMixBar rounds={rounds} todayUtc={todayUtc} />
                 <RollingHitRateSpark rounds={rounds} todayUtc={todayUtc} />
-                <StreaksCard rounds={rounds} todayUtc={todayUtc} currentStreak={currentStreak} longestStreak={longestStreak} />
+                <StreaksCard currentStreak={currentStreak} longestStreak={longestStreak} />
                 <BucketAccuracyBars rounds={rounds} todayUtc={todayUtc} />
                 <HitRateVsAverageCard rounds={rounds} globalHitRate={globalHitRate} todayUtc={todayUtc} />
                 <RoundPositionChart rounds={rounds} />
