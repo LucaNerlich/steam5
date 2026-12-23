@@ -68,6 +68,7 @@ final class AppIndexBatchIngest {
                 effectiveLastAppId = 0L;
             }
         }
+        log.info("Starting ingest for {} from appId > {} (batchLimit={})", cursorId, effectiveLastAppId, batchLimit);
 
         long processed = 0L;
         long persisted = 0L;
