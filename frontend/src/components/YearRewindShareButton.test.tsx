@@ -53,4 +53,38 @@ describe('YearRewindShareButton', () => {
         expect(container.textContent).toContain('Link copied');
         act(() => root.unmount());
     });
+
+    it('reports Copy failed once when the clipboard write is denied', async () => {
+        Object.defineProperty(navigator, 'share', {configurable: true, value: undefined});
+        const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+        Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+        const {container, root, button} = mount();
+
+        await act(async () => {
+            button.click();
+            await Promise.resolve();
+        });
+
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(container.textContent).toContain('Copy failed');
+        act(() => root.unmount());
+    });
+
+    it('falls back to the clipboard when native share fails for a non-cancel reason', async () => {
+        const share = vi.fn().mockRejectedValue(new Error('not allowed'));
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'share', {configurable: true, value: share});
+        Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+        const {container, root, button} = mount();
+
+        await act(async () => {
+            button.click();
+            await Promise.resolve();
+        });
+
+        expect(share).toHaveBeenCalledTimes(1);
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(container.textContent).toContain('Link copied');
+        act(() => root.unmount());
+    });
 });
