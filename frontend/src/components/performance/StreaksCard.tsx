@@ -3,8 +3,8 @@
 import React from "react";
 
 export default function StreaksCard({currentStreak, longestStreak}: {
-    // Server-computed values from the full history. The rounds prop only covers the recent
-    // display window and omits today's hidden answers, so the client cannot produce these.
+    // Server-computed values from the full history. The visible rounds only cover the recent
+    // display window and omit today's hidden answers, so the client cannot produce these.
     currentStreak: number;
     longestStreak: number;
 }): React.ReactElement {
