@@ -67,26 +67,6 @@ class SeasonResponseMapper {
                 .toList();
     }
 
-    SeasonController.SeasonSummaryView mapSummary(final SeasonService.SeasonSummary summary) {
-        if (summary == null) {
-            return new SeasonController.SeasonSummaryView(0, 0, 0, 0, 0d, 0d, 0d, 0d, 0L, 0, 0, null);
-        }
-        return new SeasonController.SeasonSummaryView(
-                summary.totalPlayers(),
-                summary.totalRounds(),
-                summary.totalPoints(),
-                summary.totalHits(),
-                summary.averagePointsPerRound(),
-                summary.averagePointsPerPlayer(),
-                summary.hitRate(),
-                summary.averageActiveDays(),
-                summary.longestStreak(),
-                summary.durationDays(),
-                summary.completedDays(),
-                summary.dataThrough()
-        );
-    }
-
     List<SeasonController.PlayerHighlight> mapTopPlayers(
             final List<SeasonService.PlayerSeasonStat> playerStats, final int limit) {
         if (playerStats == null || playerStats.isEmpty()) return List.of();
@@ -117,35 +97,6 @@ class SeasonResponseMapper {
             ));
         }
         return result;
-    }
-
-    SeasonController.SeasonDailyHighlightsView mapHighlights(
-            final SeasonService.SeasonDailyHighlights highlights) {
-        if (highlights == null) {
-            return new SeasonController.SeasonDailyHighlightsView(null, null, null, null, null);
-        }
-        return new SeasonController.SeasonDailyHighlightsView(
-                mapDailyHighlight(highlights.highestAvg()),
-                mapDailyHighlight(highlights.lowestAvg()),
-                mapDailyHighlight(highlights.busiest()),
-                mapRoundHighlight(highlights.easiestRound()),
-                mapRoundHighlight(highlights.hardestRound())
-        );
-    }
-
-    private SeasonController.DailyHighlightView mapDailyHighlight(
-            final SeasonService.SeasonDailyHighlights.DailyHighlight highlight) {
-        if (highlight == null) return null;
-        return new SeasonController.DailyHighlightView(
-                highlight.date(), highlight.avgScore(), highlight.playerCount());
-    }
-
-    private SeasonController.RoundHighlightView mapRoundHighlight(
-            final SeasonService.SeasonDailyHighlights.RoundHighlight highlight) {
-        if (highlight == null) return null;
-        return new SeasonController.RoundHighlightView(
-                highlight.date(), highlight.roundIndex(), highlight.appId(),
-                highlight.appName(), highlight.avgScore(), highlight.playerCount());
     }
 
     private static String userDisplayName(final User user, final String fallback) {

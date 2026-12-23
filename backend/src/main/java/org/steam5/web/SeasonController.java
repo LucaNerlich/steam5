@@ -95,9 +95,9 @@ public class SeasonController {
                 : List.of();
         SeasonView seasonView = mapper.mapSeason(season, awards);
         SeasonService.SeasonReport report = seasonService.buildSeasonReport(season);
-        SeasonSummaryView summary = mapper.mapSummary(report.summary());
+        SeasonService.SeasonSummary summary = report.summary();
         List<PlayerHighlight> players = mapper.mapTopPlayers(report.players(), SEASON_TOP_PLAYERS_LIMIT);
-        SeasonDailyHighlightsView highlights = mapper.mapHighlights(seasonService.buildSeasonHighlights(season));
+        SeasonService.SeasonDailyHighlights highlights = seasonService.buildSeasonHighlights(season);
         SeasonDetailView view = new SeasonDetailView(seasonView, summary, players, highlights);
         LocalDate today = GameDate.todayUtc();
         boolean isCurrentSeason = !today.isBefore(season.getStartDate()) && !today.isAfter(season.getEndDate());
@@ -185,23 +185,9 @@ public class SeasonController {
     }
 
     public record SeasonDetailView(SeasonView season,
-                                   SeasonSummaryView summary,
+                                   SeasonService.SeasonSummary summary,
                                    List<PlayerHighlight> topPlayers,
-                                   SeasonDailyHighlightsView highlights) {
-    }
-
-    public record SeasonSummaryView(long totalPlayers,
-                                    long totalRounds,
-                                    long totalPoints,
-                                    long totalHits,
-                                    double averagePointsPerRound,
-                                    double averagePointsPerPlayer,
-                                    double hitRate,
-                                    double averageActiveDays,
-                                    long longestStreak,
-                                    int durationDays,
-                                    int completedDays,
-                                    LocalDate dataThrough) {
+                                   SeasonService.SeasonDailyHighlights highlights) {
     }
 
     public record PlayerHighlight(int rank,
@@ -220,25 +206,6 @@ public class SeasonController {
                                   long longestStreak) {
     }
 
-    public record SeasonDailyHighlightsView(DailyHighlightView highestAvg,
-                                            DailyHighlightView lowestAvg,
-                                            DailyHighlightView busiest,
-                                            RoundHighlightView easiestRound,
-                                            RoundHighlightView hardestRound) {
-    }
-
-    public record DailyHighlightView(LocalDate date,
-                                     double avgScore,
-                                     long playerCount) {
-    }
-
-    public record RoundHighlightView(LocalDate date,
-                                     int roundIndex,
-                                     long appId,
-                                     String appName,
-                                     double avgScore,
-                                     long playerCount) {
-    }
 }
 
 
