@@ -1,13 +1,12 @@
 "use client";
 
-import React, {useEffect, useRef, useState} from "react";
+import React, {useRef, useState} from "react";
 import useSWR from "swr";
 import "@/styles/components/reviewShareControls.css";
 import {scoreForRound} from "@/lib/scoring";
 import {ExportIcon} from "@phosphor-icons/react/ssr";
 import type {RoundResult, StoredDay} from "@/lib/storage";
 import useStoredDay from "@/components/round/useStoredDay";
-import {BACKEND_ORIGIN} from "@/lib/backend";
 
 export default function ShareControls(props: {
     buckets: string[];
@@ -25,13 +24,10 @@ export default function ShareControls(props: {
     // Optional: an authoritative, pick-validated map from the round page. When present it
     // replaces localStorage as the completion source (no stale-key top-ups).
     results?: Record<number, RoundResult>,
-    /** True when the results above came from the server, not only localStorage. */
-    hasServerResults?: boolean,
 }) {
-    const {buckets, gameDate, totalRounds, latestRound, latest, results, hasServerResults} = props;
+    const {buckets, gameDate, totalRounds, latestRound, latest, results} = props;
     const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
     const resetTimer = useRef<number | null>(null);
-    const isLocalhost = typeof window !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 
     const namesFetchUrl = `/api/review-game/day/summary/${encodeURIComponent(gameDate)}`;
 
@@ -70,42 +66,8 @@ export default function ShareControls(props: {
     if (!results) indices.add(latestRound);
     const isComplete = Boolean(data?.results) && indices.size >= totalRounds;
 
-    // Best-effort dev-only sync of local guesses to the backend.
-    //
-    // This used to run in the render body, so every re-render (the names SWR
-    // revalidation, a parent render, StrictMode's double invoke) fired another round of
-    // POSTs for the same completed day. An effect plus a ref makes it once per mount.
-    const syncAttempted = useRef(false);
-    useEffect(() => {
-        if (syncAttempted.current || !isLocalhost || !data || !isComplete) return;
-        syncAttempted.current = true;
-        void syncLocalGuessesToBackend();
-    });
-
     // Only allow sharing after finishing all rounds (regardless of auth state)
     if (!isComplete) return null;
-
-    async function syncLocalGuessesToBackend() {
-        try {
-            if (!isLocalhost) return;
-            // Only attempt when we do NOT have server results
-            if (hasServerResults) return;
-            await Promise.all(Array.from(indices).map(async (i) => {
-                const r = (i === latestRound ? latest : data!.results[i]);
-                if (!r) return;
-                // Fire-and-forget; backend will ignore duplicates
-                await fetch(`${BACKEND_ORIGIN}/api/review-game/guess`, {
-                    method: 'POST',
-                    headers: {'content-type': 'application/json', 'accept': 'application/json'},
-                    body: JSON.stringify({appId: r.appId, bucketGuess: r.selectedLabel}),
-                    cache: 'no-store'
-                }).catch(() => {
-                });
-            }));
-        } catch {
-            // ignore sync errors
-        }
-    }
 
     function buildShareText(): string | null {
         const lines: string[] = [];
