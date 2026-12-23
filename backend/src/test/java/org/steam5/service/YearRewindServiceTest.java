@@ -84,7 +84,6 @@ class YearRewindServiceTest {
         final Map<String, Object> eligibility = (Map<String, Object>) body.get("eligibility");
         assertFalse((Boolean) eligibility.get("eligible"));
         verify(guessRepository, never()).findYearStatsForUser(any(), any(), any());
-        verify(guessRepository, never()).countRoundsForUserInRange(any(), any(), any());
     }
 
     @Test
@@ -197,7 +196,6 @@ class YearRewindServiceTest {
                 .orElseThrow();
         assertTrue((Boolean) featured.get("eligible"));
         assertEquals(150L, ((Number) featured.get("rounds")).longValue());
-        verify(guessRepository, never()).countRoundsForUserInRange(any(), any(), any());
     }
 
     private static User user(final String steamId, final String name) {
