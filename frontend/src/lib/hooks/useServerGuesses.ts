@@ -67,14 +67,14 @@ export default function useServerGuesses(): {
     const swrKey = `/api/review-game/my/today?steamId=${steamId ?? 'anon'}`;
 
     // No cache surgery here: steamId is already part of the key, so entries never collide.
-    // Deleting the current key's entry on mount also drops its cache for every other consumer,
-    // and a raw Map.delete never emits UNLOAD, so keepPreviousData still renders the old value.
+    // Do not keep the previous key's data: after an identity change that would render the
+    // previous account's guesses until the new key resolves.
 
     // SWR owns the fetch lifecycle (dedup, races, cleanup) instead of a manual effect.
     const {data, isLoading} = useSWR<ServerGuess[] | null>(
         swrKey,
         myTodayFetcher,
-        {revalidateOnFocus: false, dedupingInterval: 0, keepPreviousData: true},
+        {revalidateOnFocus: false, dedupingInterval: 0},
     );
 
     const guesses: Record<number, RoundResult> = {};
