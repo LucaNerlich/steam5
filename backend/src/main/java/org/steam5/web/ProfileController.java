@@ -134,30 +134,34 @@ public class ProfileController {
 
         final List<SeasonAwardResult> awards = seasonService.listAwardsForPlayer(steamId);
         out.put("awards", awards.stream()
-                .map(result -> Map.of(
-                        "seasonId", result.getSeason().getId(),
-                        "seasonNumber", result.getSeason().getSeasonNumber(),
-                        "seasonStart", result.getSeason().getStartDate().toString(),
-                        "seasonEnd", result.getSeason().getEndDate().toString(),
-                        "category", result.getCategory().name(),
-                        "categoryLabel", result.getCategory().getLabel(),
-                        "placementLevel", result.getPlacementLevel(),
-                        "metricValue", result.getMetricValue(),
-                        "tiebreakRoll", result.getTiebreakRoll()
-                ))
+                .map(result -> {
+                    final Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("seasonId", result.getSeason().getId());
+                    row.put("seasonNumber", result.getSeason().getSeasonNumber());
+                    row.put("seasonStart", result.getSeason().getStartDate().toString());
+                    row.put("seasonEnd", result.getSeason().getEndDate().toString());
+                    row.put("category", result.getCategory().name());
+                    row.put("categoryLabel", result.getCategory().getLabel());
+                    row.put("placementLevel", result.getPlacementLevel());
+                    row.put("metricValue", result.getMetricValue());
+                    row.put("tiebreakRoll", result.getTiebreakRoll());
+                    return row;
+                })
                 .toList());
 
         final List<PlayerSpotlightService.SpotlightHistoryEntry> spotlights =
                 playerSpotlightService.listSpotlightsForPlayer(steamId);
         out.put("spotlights", spotlights.stream()
-                .map(s -> Map.of(
-                        "gameDate", s.gameDate().toString(),
-                        "insightType", s.insightType().name(),
-                        "headline", s.headline(),
-                        "detail", s.detail(),
-                        "statLabel", s.statLabel(),
-                        "statValue", s.statValue()
-                ))
+                .map(s -> {
+                    final Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("gameDate", s.gameDate().toString());
+                    row.put("insightType", s.insightType().name());
+                    row.put("headline", s.headline());
+                    row.put("detail", s.detail());
+                    row.put("statLabel", s.statLabel());
+                    row.put("statValue", s.statValue());
+                    return row;
+                })
                 .toList());
 
         return ResponseEntity.ok()

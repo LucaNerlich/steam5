@@ -5,6 +5,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
 import org.steam5.domain.GameDate;
 import org.steam5.domain.Guess;
+import org.steam5.domain.PlayerSpotlightInsightType;
+import org.steam5.domain.Season;
+import org.steam5.domain.SeasonAwardCategory;
+import org.steam5.domain.SeasonAwardResult;
 import org.steam5.domain.SteamAppIndex;
 import org.steam5.domain.User;
 import org.steam5.repository.GuessRepository;
@@ -170,6 +174,46 @@ class ProfileControllerTest {
         @SuppressWarnings("unchecked")
         final List<Map<String, Object>> days = (List<Map<String, Object>>) body.get("days");
         assertEquals(365, days.size(), "the display payload stays bounded to 365 days");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getProfile_toleratesNullAwardTiebreakRollAndSpotlightStats() {
+        final User user = new User();
+        user.setSteamId(STEAM_ID);
+        user.setPersonaName("Alice");
+        when(userRepository.findById(STEAM_ID)).thenReturn(Optional.of(user));
+        when(guessRepository.findRecentBySteamIdOrderByGameDateDescRoundIndexAsc(eq(STEAM_ID), any(), any()))
+                .thenReturn(List.of());
+        when(guessRepository.findAllTimeStatsForUser(STEAM_ID)).thenReturn(List.of());
+        when(guessRepository.findPlayerStreakStats(anyList(), any())).thenReturn(List.of());
+        when(guessRepository.countPerfectDaysForUser(STEAM_ID)).thenReturn(0L);
+
+        final Season season = mock(Season.class);
+        when(season.getId()).thenReturn(1L);
+        when(season.getSeasonNumber()).thenReturn(1);
+        when(season.getStartDate()).thenReturn(LocalDate.of(2026, 1, 1));
+        when(season.getEndDate()).thenReturn(LocalDate.of(2026, 1, 30));
+        final SeasonAwardResult award = mock(SeasonAwardResult.class);
+        when(award.getSeason()).thenReturn(season);
+        when(award.getCategory()).thenReturn(SeasonAwardCategory.MOST_POINTS);
+        when(award.getTiebreakRoll()).thenReturn(null);
+        when(seasonService.listAwardsForPlayer(STEAM_ID)).thenReturn(List.of(award));
+        when(playerSpotlightService.listSpotlightsForPlayer(STEAM_ID)).thenReturn(List.of(
+                new PlayerSpotlightService.SpotlightHistoryEntry(
+                        LocalDate.of(2026, 1, 2), PlayerSpotlightInsightType.values()[0],
+                        "headline", "detail", null, null)));
+
+        final ResponseEntity<?> response = controller.getProfile(STEAM_ID);
+
+        assertEquals(200, response.getStatusCode().value());
+        final Map<String, Object> body = (Map<String, Object>) response.getBody();
+        final List<Map<String, Object>> awards = (List<Map<String, Object>>) body.get("awards");
+        assertTrue(awards.getFirst().containsKey("tiebreakRoll"));
+        assertEquals(null, awards.getFirst().get("tiebreakRoll"));
+        final List<Map<String, Object>> spotlights = (List<Map<String, Object>>) body.get("spotlights");
+        assertEquals(null, spotlights.getFirst().get("statLabel"));
+        assertEquals(null, spotlights.getFirst().get("statValue"));
     }
 
     private static GuessRepository.UserStatsRow userStats(long totalPoints, long rounds, long hits,
