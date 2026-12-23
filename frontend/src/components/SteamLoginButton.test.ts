@@ -1,12 +1,20 @@
 // @vitest-environment happy-dom
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {clearAll, loadDay, saveRound} from '@/lib/storage';
+
+const notifyStoredDayChanged = vi.hoisted(() => vi.fn());
+vi.mock('@/components/round/useStoredDay', () => ({
+    default: () => null,
+    notifyStoredDayChanged,
+}));
+
 import {clearTodayGuestProgress} from './SteamLoginButton';
 
 const round = {appId: 1, selectedLabel: '1-13', actualBucket: '1-13', totalReviews: 10, correct: true};
 
 beforeEach(() => {
     window.localStorage.clear();
+    notifyStoredDayChanged.mockClear();
 });
 
 afterEach(() => {
@@ -22,5 +30,13 @@ describe('clearTodayGuestProgress', () => {
 
         expect(loadDay('2020-01-01')).not.toBeNull();
         expect(loadDay('2026-10-20')).toBeNull();
+    });
+
+    it('notifies the stored-day store after clearing', () => {
+        saveRound('2026-10-20', 1, 5, round);
+
+        clearTodayGuestProgress(new Date('2026-10-20T12:00:00Z'));
+
+        expect(notifyStoredDayChanged).toHaveBeenCalledTimes(1);
     });
 });
