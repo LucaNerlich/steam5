@@ -4,7 +4,7 @@ import UmamiAnalytics from "@/components/UmamiAnalytics";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { AuthProvider } from "@/contexts/AuthContext";
-import { serializeJsonLd } from "@/lib/seo";
+import { SITE_BASE, serializeJsonLd } from "@/lib/seo";
 import localFont from "next/font/local";
 
 const krypton = localFont({
@@ -70,7 +70,7 @@ const pixelSquare = localFont({
 });
 
 const description = 'Daily Steam review guessing game — guess review counts, climb leaderboards, and share your results.';
-const base = (process.env.NEXT_PUBLIC_DOMAIN || "https://steam5.org").replace(/\/$/, "");
+const base = SITE_BASE;
 let origin = base;
 try {
     origin = new URL(base).origin;

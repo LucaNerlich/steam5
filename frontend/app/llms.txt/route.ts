@@ -1,5 +1,7 @@
+import {SITE_BASE} from '@/lib/seo';
+
 export function GET() {
-    const base = (process.env.NEXT_PUBLIC_DOMAIN || 'https://steam5.org').replace(/\/$/, '');
+    const base = SITE_BASE;
 
     const body = `# Steam5
 

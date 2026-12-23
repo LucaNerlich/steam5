@@ -7,7 +7,7 @@ import ArchiveSummary from "@/components/ArchiveSummary";
 import DayComments from "@/components/DayComments";
 import {notFound} from "next/navigation";
 import {formatDate} from "@/lib/format";
-import {buildBreadcrumbJsonLd, serializeJsonLd} from "@/lib/seo";
+import {SITE_BASE, buildBreadcrumbJsonLd, serializeJsonLd} from "@/lib/seo";
 import "@/styles/components/archive.css";
 import GameInfoSection from "@/components/GameInfoSection";
 import React from "react";
@@ -132,7 +132,7 @@ export async function generateMetadata({params}: { params: Promise<{ date: strin
     const {date} = await params;
     const title = `Archive — ${formatDate(date)}`;
     const description = `Past daily challenge for ${formatDate(date)} — Steam Review Guesser.`;
-    const base = (process.env.NEXT_PUBLIC_DOMAIN || 'https://steam5.org').replace(/\/$/, '');
+    const base = SITE_BASE;
     let ogUrl = '/og';
     try {
         const day: ReviewGameState | null = await fetch(`${backend}/api/review-game/day/${encodeURIComponent(date)}`, {
