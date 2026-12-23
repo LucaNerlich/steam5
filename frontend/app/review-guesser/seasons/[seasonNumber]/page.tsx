@@ -3,7 +3,8 @@ import Image from "next/image";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {formatDate} from "@/lib/format";
-import {groupAwardsByCategory, formatAwardMetric, rankClassName} from "@/lib/seasons";
+import {groupAwardsByCategory} from "@/lib/seasons";
+import SeasonAwardPlacement from "@/components/SeasonAwardPlacement";
 import type {SeasonDetailResponse, DailyHighlight, RoundHighlight} from "@/types/seasons";
 import {buildBreadcrumbJsonLd, serializeJsonLd} from "@/lib/seo";
 import "@/styles/components/season-detail.css";
@@ -292,35 +293,10 @@ export default async function SeasonDetailPage({params}: {params: PageParams["pa
                                     <section className="season-card__category">
                                         <ol className="season-card__placements">
                                             {group.awards.map(award => (
-                                                <li className="season-card__placement"
-                                                    key={`${group.category}-${award.steamId}-${award.placementLevel}`}>
-                                                    <span className={rankClassName(award.placementLevel)}>
-                                                        #{award.placementLevel}
-                                                    </span>
-                                                    <Link href={`/profile/${encodeURIComponent(award.steamId)}`}
-                                                          className="season-card__player"
-                                                          aria-label={`Open profile for ${award.personaName}`}>
-                                                        <div className="season-card__avatar-wrap"
-                                                             aria-hidden={award.avatar ? "false" : "true"}>
-                                                            {award.avatar && (
-                                                                <Image
-                                                                    src={award.avatar}
-                                                                    alt=""
-                                                                    width={40}
-                                                                    height={40}
-                                                                    placeholder={award.avatarBlurHash ? "blur" : "empty"}
-                                                                    blurDataURL={award.avatarBlurHash || undefined}
-                                                                />
-                                                            )}
-                                                        </div>
-                                                        <div>
-                                                            <p className="season-card__name">{award.personaName}</p>
-                                                            <p className="season-card__metric">
-                                                                {formatAwardMetric(award)}
-                                                            </p>
-                                                        </div>
-                                                    </Link>
-                                                </li>
+                                                <SeasonAwardPlacement
+                                                    key={`${group.category}-${award.steamId}-${award.placementLevel}`}
+                                                    award={award}
+                                                />
                                             ))}
                                         </ol>
                                     </section>
