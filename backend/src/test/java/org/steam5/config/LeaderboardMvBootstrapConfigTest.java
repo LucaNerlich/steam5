@@ -69,9 +69,10 @@ class LeaderboardMvBootstrapConfigTest {
 
         config.bootstrapLeaderboardMvs(dataSource).run(mock(ApplicationArguments.class));
 
-        // 6 MVs x 3 statements (CREATE MATERIALIZED VIEW + CREATE UNIQUE INDEX CONCURRENTLY +
-        // the initial REFRESH) each
-        verify(statement, times(18)).execute(any(String.class));
+        // 6 MVs x 4 statements (CREATE MATERIALIZED VIEW + CREATE UNIQUE INDEX CONCURRENTLY +
+        // the timeout exemption + the initial REFRESH) each
+        verify(statement, times(24)).execute(any(String.class));
+        verify(statement, times(6)).execute("SET statement_timeout = 0");
         verify(connection, times(6)).setAutoCommit(true);
         // The initial population is recorded immediately so the freshness header/UI reflects
         // it without waiting for the first scheduled refresh job.
@@ -110,8 +111,8 @@ class LeaderboardMvBootstrapConfigTest {
 
         config.bootstrapLeaderboardMvs(dataSource).run(mock(ApplicationArguments.class));
 
-        // 6 MVs x 1 statement (REFRESH only) — view+index already exist, just needs populating
-        verify(statement, times(6)).execute(any(String.class));
+        // 6 MVs x 2 statements (timeout exemption + REFRESH) — view+index already exist
+        verify(statement, times(12)).execute(any(String.class));
         verify(refreshStateUpsert, times(6)).executeUpdate();
     }
 

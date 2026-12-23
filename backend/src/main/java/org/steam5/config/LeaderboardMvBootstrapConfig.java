@@ -114,6 +114,8 @@ public class LeaderboardMvBootstrapConfig {
             if (!populated) {
                 log.info("Materialized view {} not yet populated — running initial REFRESH", mv.type().viewName());
                 try (Statement statement = connection.createStatement()) {
+                    // The initial population can outlast the pooled 120s runaway-query guard.
+                    statement.execute("SET statement_timeout = 0");
                     statement.execute("REFRESH MATERIALIZED VIEW " + mv.type().viewName());
                 }
                 recordRefreshState(connection, mv.type());

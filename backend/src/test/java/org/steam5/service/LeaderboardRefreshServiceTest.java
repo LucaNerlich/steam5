@@ -42,6 +42,7 @@ class LeaderboardRefreshServiceTest {
 
         service.refresh(LeaderboardType.ALL_TIME);
 
+        verify(jdbcTemplate).execute("SET LOCAL statement_timeout = 0");
         verify(jdbcTemplate).execute("REFRESH MATERIALIZED VIEW CONCURRENTLY mv_leaderboard_all_time");
         final ArgumentCaptor<LeaderboardRefreshState> captor = ArgumentCaptor.forClass(LeaderboardRefreshState.class);
         verify(refreshStateRepository).save(captor.capture());
