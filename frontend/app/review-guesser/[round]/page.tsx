@@ -6,22 +6,10 @@ import NewsBox from "@/components/NewsBox";
 import PlayerSpotlight from "@/components/PlayerSpotlight";
 import ReviewGuesserRound from "@/components/ReviewGuesserRound";
 import {notFound} from "next/navigation";
-import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS } from "@/lib/backend";
 import {parseRoundIndex} from "@/lib/roundRoute";
+import {loadTodayState} from "@/lib/reviewGameServer";
 
 export const revalidate = 60;
-
-async function loadToday(): Promise<ReviewGameState> {
-    const res = await fetch(`${backend}/api/review-game/today`, {
-        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-        headers: {"accept": "application/json"},
-        next: {revalidate: 60, tags: ['round-today']},
-    });
-    if (!res.ok) {
-        throw new Error(`Failed to load daily picks: ${res.status}`);
-    }
-    return res.json();
-}
 
 export default async function ReviewGuesserRoundPage({params}: { params: Promise<{ round: string }> }) {
     const {round} = await params;
@@ -29,7 +17,10 @@ export default async function ReviewGuesserRoundPage({params}: { params: Promise
     if (roundIndex === null) {
         notFound();
     }
-    const today = await loadToday();
+    const today = await loadTodayState();
+    if (!today) {
+        throw new Error("Failed to load daily picks");
+    }
 
     const totalRounds = today.picks.length;
     const pick = today.picks[roundIndex - 1];
@@ -74,11 +65,13 @@ export async function generateMetadata({params}: { params: Promise<{ round: stri
     }
     let today: ReviewGameState;
     try {
-        // Reuse loadToday() so non-2xx responses (or unparseable bodies) are
+        // Reuse loadTodayState() so non-2xx responses (or unparseable bodies) are
         // treated as failures and fall back to the generic metadata below —
         // parsing the body of a 400/500 would leave today.picks undefined and
         // throw outside this try block.
-        today = await loadToday();
+        const loaded = await loadTodayState();
+        if (!loaded) throw new Error('Failed to load today');
+        today = loaded;
     } catch (error) {
         console.error('Failed to load today', error);
 
