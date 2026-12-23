@@ -83,7 +83,7 @@ export default async function ProfilePage({params}: { params: { steamId: string 
     const awardSeasons = groupAwardsBySeason(awards);
     const spotlights = data.spotlights ?? [];
 
-    const rewindList = await fetchRewindList(steamId);
+    const rewindList = await fetchRewindList(steamId, {revalidate: 300});
     const eligibleRewinds = (rewindList?.years ?? []).filter(y => y.eligible);
     const featuredRewind = eligibleRewinds[0] ?? null;
 
