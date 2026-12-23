@@ -39,12 +39,14 @@ function buildHeatmapGrid(avgByDay: Map<string, number>, todayUtc: string) {
                 cells.push({dateStr, week: w, day: d, avg});
             }
 
-            // Month label at start of week (day 0) when month changes
+            // Month label at start of week (day 0) when month changes. Clamp leading
+            // pre-window Mondays so their label describes the first visible cell.
             if (d === 0) {
-                const mo = dateStr.slice(0, 7);
+                const labelDate = dateStr < fetchedStartStr ? fetchedStartStr : dateStr;
+                const mo = labelDate.slice(0, 7);
                 if (!seenMonths.has(mo)) {
                     seenMonths.add(mo);
-                    const lbl = new Date(dateStr + "T00:00:00Z").toLocaleDateString("en-US", {
+                    const lbl = new Date(labelDate + "T00:00:00Z").toLocaleDateString("en-US", {
                         month: "short", timeZone: "UTC"
                     });
                     monthLabels.push({week: w, label: lbl});

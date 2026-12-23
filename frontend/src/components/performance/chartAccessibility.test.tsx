@@ -120,6 +120,13 @@ describe('performance charts expose their values', () => {
         expect(html).not.toContain('2025-12-22:');
     });
 
+    it('CalendarHeatmap does not label the leading pre-window column with the previous month', () => {
+        // todayUtc 2026-01-01: window starts 2025-01-02 (Thursday), grid starts Monday 2024-12-30.
+        const html = renderToStaticMarkup(<CalendarHeatmap rounds={[]} todayUtc="2026-01-01"/>);
+
+        expect(html).toMatch(/<text x="20"[^>]*>Jan<\/text>/);
+    });
+
     it('CalendarHeatmap names the best day without an unweighted daily average', () => {
         const today = new Date().toISOString().slice(0, 10);
         const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
