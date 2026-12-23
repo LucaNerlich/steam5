@@ -19,7 +19,7 @@ vi.mock('next/link', () => ({
     ),
 }));
 
-import {CommentBodyText, GameLinkPicker, MentionMenu, insertMentionIntoBody, insertMentionReference, isDayComplete, shouldResetComposer} from './DayComments';
+import {CommentBodyText, GameLinkPicker, MentionMenu, insertGameReference, insertMentionIntoBody, insertMentionReference, isDayComplete, shouldResetComposer} from './DayComments';
 
 function render(body: string): string {
     return renderToStaticMarkup(<CommentBodyText body={body}/>);
@@ -147,6 +147,31 @@ describe('insertMentionIntoBody', () => {
 
     it('refuses an insertion that would exceed the body limit', () => {
         expect(insertMentionIntoBody('hi @al', 6, snippet, 3)).toBeNull();
+    });
+});
+
+describe('insertGameReference', () => {
+    const game = {appId: 730, name: 'Counter-Strike 2'};
+    const snippet = '[Counter-Strike 2](https://store.steampowered.com/app/730)';
+
+    function stubTextarea(value: string, selectionStart: number) {
+        const focus = vi.fn();
+        const setSelectionRange = vi.fn();
+        const ta = {
+            value, selectionStart, selectionEnd: selectionStart, focus, setSelectionRange,
+        } as unknown as HTMLTextAreaElement;
+        return {ta, focus, setSelectionRange};
+    }
+
+    it('keeps trailing punctuation attached and separates a following word', () => {
+        const comma = stubTextarea('hi , see', 3);
+        insertGameReference(comma.ta, game, 1000);
+        expect(comma.ta.value).toBe(`hi ${snippet}, see`);
+        expect(comma.setSelectionRange).toHaveBeenCalledWith(`hi ${snippet}`.length, `hi ${snippet}`.length);
+
+        const word = stubTextarea('hi  there', 3);
+        insertGameReference(word.ta, game, 1000);
+        expect(word.ta.value).toBe(`hi ${snippet} there`);
     });
 });
 

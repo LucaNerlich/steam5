@@ -171,15 +171,15 @@ function CommentSubmitButton({disabled}: {disabled: boolean}): React.ReactElemen
     );
 }
 
-/**
- * Inserts a Steam store reference for a day's game at the textarea caret.
- */
-/** Trailing pad is only needed before a word; sentence punctuation keeps its place. */
+// Trailing pad is only needed before a word; sentence punctuation keeps its place.
 function needsSpaceAfter(after: string): boolean {
     return after.length > 0 && !/^[\s,.;:!?)\]]/.test(after);
 }
 
-function insertGameReference(
+/**
+ * Inserts a Steam store reference for a day's game at the textarea caret.
+ */
+export function insertGameReference(
     textarea: HTMLTextAreaElement,
     game: CommentGameRef,
     maxLength: number,
