@@ -7,16 +7,7 @@ import parse, {
     type Element,
     type HTMLReactParserOptions
 } from "html-react-parser";
-
-function normalizeToHttps(url: string): string {
-    if (!url) return url;
-    if (url.startsWith("https://")) return url;
-    if (url.startsWith("//")) return `https:${url}`;
-    if (url.startsWith("http://")) return `https://${url.substring(7)}`;
-    // Reject other unsupported schemes
-    if (url.includes("://")) return "";
-    return url;
-}
+import {normalizeHttpsUrl} from "@/lib/url";
 
 function isElement(n: DOMNode): n is Element {
     return (n as Element).type === "tag";
@@ -74,8 +65,8 @@ function parseAboutHtml(html: string): ReturnType<typeof parse> {
                 // through, so a non-http(s) scheme reached next/image as an empty src.
                 // undefined would fall back to the default renderer, so drop the node.
                 if (!isSafeUrl(srcRaw)) return <></>;
-                const src = normalizeToHttps(srcRaw);
-                // next/image only consumes absolute https URLs: normalizeToHttps is
+                const src = normalizeHttpsUrl(srcRaw);
+                // next/image only consumes absolute https URLs: normalizeHttpsUrl is
                 // case-sensitive (returns "" for "HTTPS://…"), and a relative src throws in
                 // dev and is rejected by the optimizer. Drop everything else.
                 if (!src.startsWith("https://")) return <></>;
@@ -132,7 +123,7 @@ function parseAboutHtml(html: string): ReturnType<typeof parse> {
                     // Validate and normalize URL-bearing attributes
                     if (lowerKey === "href" || lowerKey === "src" || lowerKey === "srcset") {
                         if (!isSafeUrl(value)) continue;
-                        attribs[key] = normalizeToHttps(value);
+                        attribs[key] = normalizeHttpsUrl(value);
                     } else {
                         attribs[key] = value;
                     }

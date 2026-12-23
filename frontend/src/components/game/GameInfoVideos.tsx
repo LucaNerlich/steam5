@@ -3,17 +3,7 @@
 import React, {useEffect, useRef, useState} from "react";
 import Image from "next/image";
 import type {Movie as SteamMovie} from "@/types/review-game";
-
-// Helper to ensure URLs are absolute and use HTTPS
-function normalizeUrl(url: string | null | undefined): string {
-    if (!url) return "";
-    if (url.startsWith("https://")) return url;
-    if (url.startsWith("//")) return `https:${url}`;
-    if (url.startsWith("http://")) return `https://${url.substring(7)}`;
-    // Reject other unsupported schemes
-    if (url.includes("://")) return "";
-    return url;
-}
+import {normalizeHttpsUrl} from "@/lib/url";
 
 /**
  * Builds a text-only caption node for Fancybox. Its default caption renderer assigns a
@@ -41,7 +31,7 @@ export function resolveMovieSource(movie: SteamMovie, hlsSupported = false): {
         ? [movie.mp4, movie.webm, movie.dashH264, movie.hlsH264, movie.dashAv1]
         : [movie.mp4, movie.webm, movie.dashH264, movie.dashAv1];
     const rawSrc = ordered.find((entry) => Boolean(entry));
-    const normalizedSrc = normalizeUrl(rawSrc as string | null | undefined);
+    const normalizedSrc = normalizeHttpsUrl(rawSrc as string | null | undefined);
     if (!normalizedSrc) {
         return {src: "", type: undefined, format: undefined};
     }
@@ -209,7 +199,7 @@ export default function GameInfoVideos({appId, movies}: {
             <div className="game-info__videos">
                 {movies.map((m) => {
                     const {src: videoSrc, type: fancyboxType, format: fancyboxFormat} = resolveMovieSource(m, hlsSupported);
-                    const thumbSrc = normalizeUrl(m.thumbnail);
+                    const thumbSrc = normalizeHttpsUrl(m.thumbnail);
                     if (!videoSrc || !thumbSrc) return null;
                     return (
                         <div key={`mov-${m.id}`} className="game-info__video">
