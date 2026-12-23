@@ -50,9 +50,7 @@ public class SteamAppListFetcher implements Fetcher {
 
     @Override
     public void ingest() throws IOException {
-        if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
-            throw new IllegalStateException("STEAM_API_KEY must be configured");
-        }
+        AppIndexBatchIngest.requireApiKey(properties);
 
         boolean haveMore = true;
         long lastAppId = ingestStateRepository.findById("steam_app_list").map(IngestState::getLastAppId).orElse(0L);
