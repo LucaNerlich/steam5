@@ -60,13 +60,6 @@ class LeaderboardRefreshJobTest {
     }
 
     @Test
-    void execute_monthly_refreshesThenEvicts() throws JobExecutionException {
-        job.execute(contextFor("MONTHLY"));
-        verify(refreshService).refresh(LeaderboardType.MONTHLY);
-        verify(cacheEvictor).evictLeaderboardStatic();
-    }
-
-    @Test
     void execute_weekly_refreshesThenEvicts() throws JobExecutionException {
         job.execute(contextFor("WEEKLY"));
         verify(refreshService).refresh(LeaderboardType.WEEKLY);

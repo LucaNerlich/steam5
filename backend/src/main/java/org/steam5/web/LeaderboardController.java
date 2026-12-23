@@ -78,20 +78,6 @@ public class LeaderboardController {
     }
 
     /**
-     * Builds the leaderboard for the 30-day period ending on the current game date, served from
-     * {@code mv_leaderboard_monthly}.
-     *
-     * @return the leaderboard entries for the last 30 days, including the current game date
-     */
-    @GetMapping("/monthly")
-    @Cacheable(value = "leaderboard-static", key = "'monthly:' + T(org.steam5.domain.GameDate).todayUtc()", unless = "#result == null || #result.body == null")
-    public ResponseEntity<List<LeaderboardService.LeaderEntry>> monthly() {
-        final List<ReviewGamePick> picks = reviewGameStateService.generateDailyPicks();
-        final LocalDate today = picks.isEmpty() ? GameDate.todayUtc() : picks.getFirst().getPickDate();
-        return withRefreshedAtHeader(LeaderboardType.MONTHLY, leaderboardService.buildMonthlyLeaderboard(today));
-    }
-
-    /**
      * Builds the leaderboard for the current season through the current date or the season end date,
      * served from {@code mv_leaderboard_season}.
      *

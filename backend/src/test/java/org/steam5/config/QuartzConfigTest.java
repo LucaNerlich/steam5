@@ -82,14 +82,12 @@ class QuartzConfigTest {
     @Test
     void allLeaderboardTypesKeepTheirNightlyCronAndIntradayShape() {
         assertNightly("AllTime", "0 40 0 * * ?", config::triggerLeaderboardRefreshAllTimeNightly);
-        assertNightly("Monthly", "0 42 0 * * ?", config::triggerLeaderboardRefreshMonthlyNightly);
         assertNightly("Weekly", "0 44 0 * * ?", config::triggerLeaderboardRefreshWeeklyNightly);
         assertNightly("Season", "0 46 0 * * ?", config::triggerLeaderboardRefreshSeasonNightly);
         assertNightly("HardestGames", "0 48 0 * * ?", config::triggerLeaderboardRefreshHardestGamesNightly);
         assertNightly("PerfectDays", "0 50 0 * * ?", config::triggerLeaderboardRefreshPerfectDaysNightly);
 
         assertIntraday("AllTime", config::triggerLeaderboardRefreshAllTimeIntraday);
-        assertIntraday("Monthly", config::triggerLeaderboardRefreshMonthlyIntraday);
         assertIntraday("Weekly", config::triggerLeaderboardRefreshWeeklyIntraday);
         assertIntraday("Season", config::triggerLeaderboardRefreshSeasonIntraday);
         assertIntraday("HardestGames", config::triggerLeaderboardRefreshHardestGamesIntraday);

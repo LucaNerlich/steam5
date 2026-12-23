@@ -168,8 +168,6 @@ jobs:
     enabled: ${JOB_PLAYER_SPOTLIGHT:false}
   leaderboard-refresh-all-time:
     enabled: ${JOB_LEADERBOARD_REFRESH_ALL_TIME:true}
-  leaderboard-refresh-monthly:
-    enabled: ${JOB_LEADERBOARD_REFRESH_MONTHLY:true}
   leaderboard-refresh-weekly:
     enabled: ${JOB_LEADERBOARD_REFRESH_WEEKLY:true}
   leaderboard-refresh-season:

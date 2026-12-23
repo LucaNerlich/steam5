@@ -7,7 +7,6 @@ package org.steam5.domain;
  */
 public enum LeaderboardType {
     ALL_TIME("mv_leaderboard_all_time"),
-    MONTHLY("mv_leaderboard_monthly"),
     WEEKLY("mv_leaderboard_weekly"),
     SEASON("mv_leaderboard_season"),
     HARDEST_GAMES("mv_hardest_games"),

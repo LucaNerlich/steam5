@@ -77,15 +77,15 @@ class LeaderboardMvBootstrapConfigTest {
 
         config.bootstrapLeaderboardMvs(dataSource).run(mock(ApplicationArguments.class));
 
-        // 6 MVs x 4 statements (CREATE MATERIALIZED VIEW + CREATE UNIQUE INDEX CONCURRENTLY +
+        // 5 MVs x 4 statements (CREATE MATERIALIZED VIEW + CREATE UNIQUE INDEX CONCURRENTLY +
         // the timeout exemption + the initial REFRESH) each
-        verify(statement, times(24)).execute(any(String.class));
-        verify(statement, times(6)).execute("SET statement_timeout = 0");
-        verify(restoreTimeoutStatement, times(6)).execute();
-        verify(connection, times(6)).setAutoCommit(true);
+        verify(statement, times(20)).execute(any(String.class));
+        verify(statement, times(5)).execute("SET statement_timeout = 0");
+        verify(restoreTimeoutStatement, times(5)).execute();
+        verify(connection, times(5)).setAutoCommit(true);
         // The initial population is recorded immediately so the freshness header/UI reflects
         // it without waiting for the first scheduled refresh job.
-        verify(refreshStateUpsert, times(6)).executeUpdate();
+        verify(refreshStateUpsert, times(5)).executeUpdate();
     }
 
     @Test
@@ -105,11 +105,11 @@ class LeaderboardMvBootstrapConfigTest {
 
         config.bootstrapLeaderboardMvs(dataSource).run(mock(ApplicationArguments.class));
 
-        // 6 MVs x 2 statements (timeout exemption + CREATE UNIQUE INDEX CONCURRENTLY) —
+        // 5 MVs x 2 statements (timeout exemption + CREATE UNIQUE INDEX CONCURRENTLY) —
         // already populated, so no initial REFRESH is needed.
-        verify(statement, times(12)).execute(any(String.class));
-        verify(statement, times(6)).execute("SET statement_timeout = 0");
-        verify(restoreTimeoutStatement, times(6)).execute();
+        verify(statement, times(10)).execute(any(String.class));
+        verify(statement, times(5)).execute("SET statement_timeout = 0");
+        verify(restoreTimeoutStatement, times(5)).execute();
         verify(refreshStateUpsert, never()).executeUpdate();
     }
 
@@ -123,11 +123,11 @@ class LeaderboardMvBootstrapConfigTest {
 
         config.bootstrapLeaderboardMvs(dataSource).run(mock(ApplicationArguments.class));
 
-        // 6 MVs x 2 statements (timeout exemption + REFRESH) — view+index already exist
-        verify(statement, times(12)).execute(any(String.class));
-        verify(statement, times(6)).execute("SET statement_timeout = 0");
-        verify(restoreTimeoutStatement, times(6)).execute();
-        verify(refreshStateUpsert, times(6)).executeUpdate();
+        // 5 MVs x 2 statements (timeout exemption + REFRESH) — view+index already exist
+        verify(statement, times(10)).execute(any(String.class));
+        verify(statement, times(5)).execute("SET statement_timeout = 0");
+        verify(restoreTimeoutStatement, times(5)).execute();
+        verify(refreshStateUpsert, times(5)).executeUpdate();
     }
 
     @Test
@@ -136,11 +136,11 @@ class LeaderboardMvBootstrapConfigTest {
 
         config.bootstrapLeaderboardMvs(dataSource).run(mock(ApplicationArguments.class));
 
-        // 6 MVs x 3 statements (timeout exemption + DROP INDEX CONCURRENTLY +
+        // 5 MVs x 3 statements (timeout exemption + DROP INDEX CONCURRENTLY +
         // CREATE UNIQUE INDEX CONCURRENTLY).
-        verify(statement, times(18)).execute(any(String.class));
-        verify(statement, times(6)).execute("SET statement_timeout = 0");
-        verify(restoreTimeoutStatement, times(6)).execute();
+        verify(statement, times(15)).execute(any(String.class));
+        verify(statement, times(5)).execute("SET statement_timeout = 0");
+        verify(restoreTimeoutStatement, times(5)).execute();
         verify(refreshStateUpsert, never()).executeUpdate();
     }
 
