@@ -48,6 +48,12 @@ class YearRewindWindowTest {
     }
 
     @Test
+    void of_rejectsYearsAboveJavaDateRange() {
+        assertThrows(IllegalArgumentException.class, () -> YearRewindWindow.of(1_000_000_000));
+        assertThrows(IllegalArgumentException.class, () -> YearRewindWindow.of(Integer.MAX_VALUE));
+    }
+
+    @Test
     void overlaps_seasonSpanningWindowEdge() {
         final YearRewindWindow window = YearRewindWindow.of(2026);
         assertTrue(window.overlaps(LocalDate.of(2025, 11, 15), LocalDate.of(2025, 12, 10)));
