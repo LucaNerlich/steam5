@@ -78,37 +78,41 @@ public class SteamAppReviewsFetcher implements Fetcher {
         Long cursor = effectiveLastAppId;
         final int pageSize = 1000; // large batches; single HTTP call per app
         boolean more = true;
-        while (more && processed < batchLimit) {
-            final Page<SteamAppIndex> page = appIndexRepository.findByAppIdGreaterThan(cursor, PageRequest.of(0, pageSize, Sort.by("appId").ascending()));
-            if (page.isEmpty()) {
-                break;
-            }
-            for (SteamAppIndex idx : page) {
-                if (processed >= batchLimit) {
+        try {
+            while (more && processed < batchLimit) {
+                final Page<SteamAppIndex> page = appIndexRepository.findByAppIdGreaterThan(cursor, PageRequest.of(0, pageSize, Sort.by("appId").ascending()));
+                if (page.isEmpty()) {
                     break;
                 }
-                final Long appId = idx.getAppId();
-                if (appId == null) continue;
-                // Bulk path: skip the aggregate cache clear per app (it would
-                // thrash the whole review-game cache up to batchLimit times per
-                // run); the cache is cleared once at the end of the job below.
-                if (fetchForAppId(appId, false)) {
-                    persisted++;
-                } else {
-                    // Common for index entries with no public reviews — Steam
-                    // answers HTTP 200 with an empty response wrapper.
-                    withoutTotals++;
+                for (SteamAppIndex idx : page) {
+                    if (processed >= batchLimit) {
+                        break;
+                    }
+                    final Long appId = idx.getAppId();
+                    if (appId == null) continue;
+                    // Bulk path: skip the aggregate cache clear per app (it would
+                    // thrash the whole review-game cache up to batchLimit times per
+                    // run); the cache is cleared once at the end of the job below.
+                    if (fetchForAppId(appId, false)) {
+                        persisted++;
+                    } else {
+                        // Common for index entries with no public reviews — Steam
+                        // answers HTTP 200 with an empty response wrapper.
+                        withoutTotals++;
+                    }
+                    ingestStateRepository.upsert("steam_app_reviews", appId, OffsetDateTime.now());
+                    processed++;
+                    cursor = appId;
                 }
-                ingestStateRepository.upsert("steam_app_reviews", appId, OffsetDateTime.now());
-                processed++;
-                cursor = appId;
+                more = page.hasNext() && processed < batchLimit;
             }
-            more = page.hasNext() && processed < batchLimit;
-        }
-
-        if (persisted > 0) {
-            cacheEvictor.evictReviewGameState();
-            log.info("Cleared review-game cache after bulk reviews ingestion of {} apps", persisted);
+        } finally {
+            // Evict even when a mid-loop error aborts the batch: the apps already
+            // persisted are visible, so serving the pre-ingest cache for 24h is wrong.
+            if (persisted > 0) {
+                cacheEvictor.evictReviewGameState();
+                log.info("Cleared review-game cache after bulk reviews ingestion of {} apps", persisted);
+            }
         }
 
         log.info("Reviews ingestion finished. processed={} persisted={} withoutTotals={} batchLimit={} starting_after={}",
