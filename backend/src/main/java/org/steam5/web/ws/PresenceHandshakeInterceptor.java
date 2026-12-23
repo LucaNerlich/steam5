@@ -196,7 +196,13 @@ public class PresenceHandshakeInterceptor implements HandshakeInterceptor {
                 .build()
                 .getQueryParams()
                 .get(name);
-        return (values != null && !values.isEmpty()) ? UriUtils.decode(values.get(0), StandardCharsets.UTF_8) : null;
+        if (values == null || values.isEmpty()) return null;
+        try {
+            return UriUtils.decode(values.get(0), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformedEscape) {
+            // A malformed escape must reject the handshake cleanly, not throw a 500.
+            return null;
+        }
     }
 
     /**
