@@ -64,7 +64,9 @@ export default function useAuthWarningGate(
 ): AuthWarningGate {
     const [showAuthWarning, setShowAuthWarning] = useState(false);
     const [isGating, setIsGating] = useState(false);
-    const pendingFormData = useRef<FormData | null>(null);
+    // Capture the submit closure with the payload so a deferred guess keeps the
+    // round identity it started on even if the player navigates while the modal is open.
+    const pendingSubmit = useRef<{ data: FormData; submit: (formData: FormData) => void } | null>(null);
 
     const handleAuthGuardedSubmit = async (formData: FormData) => {
         const dismissed = hasDismissedAuthWarning();
@@ -90,7 +92,7 @@ export default function useAuthWarningGate(
         const live = resolveLiveSignedIn(signedIn, fetched);
         if (shouldWarnBeforeSubmit(dismissed, live)) {
             if (signedIn !== false) refreshAuth(); // sync header with the fresh value
-            pendingFormData.current = cloneFormData(formData);
+            pendingSubmit.current = {data: cloneFormData(formData), submit: submitGuess};
             setShowAuthWarning(true);
             return;
         }
@@ -99,24 +101,24 @@ export default function useAuthWarningGate(
 
     const handleLogin = () => {
         setShowAuthWarning(false);
-        pendingFormData.current = null;
+        pendingSubmit.current = null;
         startSteamLogin();
     };
 
     const handleSkip = (reason?: "backdrop" | "button" | "escape") => {
         setShowAuthWarning(false);
         if (reason === "backdrop") return;
-        const data = pendingFormData.current;
-        pendingFormData.current = null;
-        if (data) submitGuess(data);
+        const pending = pendingSubmit.current;
+        pendingSubmit.current = null;
+        if (pending) pending.submit(pending.data);
     };
 
     const handleIgnore = () => {
         dismissAuthWarning();
         setShowAuthWarning(false);
-        const data = pendingFormData.current;
-        pendingFormData.current = null;
-        if (data) submitGuess(data);
+        const pending = pendingSubmit.current;
+        pendingSubmit.current = null;
+        if (pending) pending.submit(pending.data);
     };
 
     return {showAuthWarning, isGating, handleAuthGuardedSubmit, handleLogin, handleSkip, handleIgnore};
