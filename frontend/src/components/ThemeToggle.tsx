@@ -28,12 +28,19 @@ function notifyListeners() {
     for (const l of listeners) l();
 }
 
+function readThemeCookie(): Theme | null {
+    const match = /(?:^|; )theme=(dark|light)/.exec(document.cookie);
+    return match ? (match[1] as Theme) : null;
+}
+
 function readThemeFromDOM(): Theme {
     if (typeof window === "undefined") return "light";
     const rootTheme = document.documentElement.getAttribute("data-theme");
     if (rootTheme === "dark") return "dark";
     const stored = readStoredTheme();
     if (stored === "light" || stored === "dark") return stored;
+    const cookieChoice = readThemeCookie();
+    if (cookieChoice) return cookieChoice;
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? "dark" : "light";
 }
 
@@ -93,7 +100,7 @@ export default function ThemeToggle() {
             // The bootstrap in app/layout.tsx treats localStorage *or* the cookie as a
             // recorded choice; follow the OS only when neither exists, or the page and the
             // next load disagree after localStorage is cleared.
-            const cookieChoice = /(?:^|; )theme=(dark|light)/.test(document.cookie);
+            const cookieChoice = readThemeCookie();
             if (s !== "light" && s !== "dark" && !cookieChoice) {
                 // Persisting here would create the stored choice that blocks the next OS
                 // change, silently pinning the visitor to the first theme we saw.
