@@ -1,4 +1,4 @@
-header {
+body > header {
     position: fixed;
     top: 0;
     left: 0;
@@ -9,17 +9,17 @@ header {
 }
 
 @supports (backdrop-filter: blur(1px)) {
-    header {
+    body > header {
         background: color-mix(in srgb, var(--color-background) 85%, transparent);
         backdrop-filter: blur(14px) saturate(1.15);
     }
 }
 
-html.with-fancybox header {
+html.with-fancybox body > header {
     right: var(--f-scrollbar-compensate, 0px);
 }
 
-header .container {
+body > header .container {
     display: flex;
     justify-content: flex-start;
     align-items: center;
@@ -35,7 +35,7 @@ header .container {
     }
 }
 
-header .brand {
+body > header .brand {
     display: inline-flex;
     align-items: center;
 }
@@ -59,7 +59,7 @@ header .brand {
 /*    }*/
 /*}*/
 
-header .header-actions {
+body > header .header-actions {
     display: inline-flex;
     align-items: center;
     gap: 1rem;
@@ -75,21 +75,21 @@ header .header-actions {
     }
 }
 
-header .header-actions__link {
+body > header .header-actions__link {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
 }
 
 /* Narrow dropdown for font selection */
-header .font-select {
+body > header .font-select {
     max-width: 120px;
     padding: 4px 6px;
     font-size: 0.9rem;
 }
 
 /* Steam login image should appear without default button styling */
-header .steam-login-btn {
+body > header .steam-login-btn {
     background: transparent;
     border: 0;
     padding: 0;
@@ -98,21 +98,21 @@ header .steam-login-btn {
     align-items: center;
 }
 
-header .steam-login-btn:hover {
+body > header .steam-login-btn:hover {
     opacity: 0.95;
 }
 
 /* Make header less cramped on small screens */
 @media (max-width: 480px) {
-    header .brand span {
+    body > header .brand span {
         display: none; /* hide brand text, keep logo */
     }
 
-    header .header-actions {
+    body > header .header-actions {
         gap: 0.5rem;
     }
 
-    header .font-select {
+    body > header .font-select {
         max-width: 100px;
         font-size: 0.85rem;
     }
@@ -124,7 +124,7 @@ header .steam-login-btn:hover {
 }
 
 @media (min-width: 481px) {
-    header .header-actions {
+    body > header .header-actions {
 
         a > svg {
             margin-left: 0.25rem;
@@ -140,13 +140,13 @@ header .steam-login-btn:hover {
 }
 
 /* Inline page title for current game (e.g., Review Guesser) */
-header .game-title {
+body > header .game-title {
     display: flex;
     font-weight: 600;
 }
 
 /* Archive link - subtle, secondary navigation */
-header .archive-link {
+body > header .archive-link {
     color: var(--color-muted);
     text-decoration: none;
     font-size: 0.9rem;
@@ -157,7 +157,7 @@ header .archive-link {
 }
 
 @media (min-width: 641px) {
-    header .archive-link {
+    body > header .archive-link {
         margin-left: 0.75rem;
     }
 }
