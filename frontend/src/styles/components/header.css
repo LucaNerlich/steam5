@@ -40,25 +40,6 @@ body > header .brand {
     align-items: center;
 }
 
-/* New: responsive brand icon handling */
-/*header .brand__logo-full {*/
-/*    display: none;*/
-/*}*/
-
-/*header .brand__logo-icon {*/
-/*    display: inline-block;*/
-/*}*/
-
-/*@media (min-width: 451px) {*/
-/*    header .brand__logo-full {*/
-/*        display: inline-block;*/
-/*    }*/
-
-/*    header .brand__logo-icon {*/
-/*        display: none;*/
-/*    }*/
-/*}*/
-
 body > header .header-actions {
     display: inline-flex;
     align-items: center;
@@ -104,10 +85,6 @@ body > header .steam-login-btn:hover {
 
 /* Make header less cramped on small screens */
 @media (max-width: 480px) {
-    body > header .brand span {
-        display: none; /* hide brand text, keep logo */
-    }
-
     body > header .header-actions {
         gap: 0.5rem;
     }
@@ -117,7 +94,7 @@ body > header .steam-login-btn:hover {
         font-size: 0.85rem;
     }
 
-    header img[alt="Sign in through Steam"] {
+    body > header img[alt="Sign in through Steam"] {
         height: 24px;
         width: auto;
     }
@@ -134,30 +111,7 @@ body > header .steam-login-btn:hover {
 
 /* Extra narrow phones: shrink steam button a bit more */
 @media (max-width: 400px) {
-    header img[alt="Sign in through Steam"] {
+    body > header img[alt="Sign in through Steam"] {
         height: 20px;
-    }
-}
-
-/* Inline page title for current game (e.g., Review Guesser) */
-body > header .game-title {
-    display: flex;
-    font-weight: 600;
-}
-
-/* Archive link - subtle, secondary navigation */
-body > header .archive-link {
-    color: var(--color-muted);
-    text-decoration: none;
-    font-size: 0.9rem;
-    font-weight: 400;
-    display: flex;
-    align-items: center;
-    gap: 0.15rem;
-}
-
-@media (min-width: 641px) {
-    body > header .archive-link {
-        margin-left: 0.75rem;
     }
 }
