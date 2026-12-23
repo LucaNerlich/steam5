@@ -58,6 +58,17 @@ describe('performance charts expose their values', () => {
         expect(html).not.toContain('role="img"');
     });
 
+    it('OutcomeMixBar shows No data for rounds with unparseable labels', () => {
+        const html = renderToStaticMarkup(
+            <OutcomeMixBar rounds={[
+                {selectedBucket: 'n/a', actualBucket: 'n/a', date: DATED},
+            ]} todayUtc={TODAY}/>,
+        );
+
+        expect(html).toContain('No data');
+        expect(html).not.toContain('NaN');
+    });
+
     it('HitRateVsAverageCard shows the no-data branch for an empty recent window', () => {
         const html = renderToStaticMarkup(
             <HitRateVsAverageCard rounds={[
