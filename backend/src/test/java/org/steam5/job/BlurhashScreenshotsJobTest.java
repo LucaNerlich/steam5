@@ -90,6 +90,23 @@ class BlurhashScreenshotsJobTest {
     }
 
     @Test
+    void fullRun_resetsTheCursorWhenAShortPageExhaustsTheQueue() throws Exception {
+        final IngestState state = mock(IngestState.class);
+        when(state.getLastAppId()).thenReturn(500L);
+        when(ingestStateRepository.findById(CURSOR_ID)).thenReturn(Optional.of(state));
+        final List<Screenshot> shortPage = new ArrayList<>();
+        for (long id = 501L; id <= 505L; id++) {
+            shortPage.add(screenshot(id));
+        }
+        when(screenshotRepository.findPageWithoutBlurhash(eq(500L), any(PageRequest.class))).thenReturn(shortPage);
+
+        job.execute(contextWithoutAppId());
+
+        verify(ingestStateRepository).upsert(eq(CURSOR_ID), eq(505L), any(OffsetDateTime.class));
+        verify(ingestStateRepository).upsert(eq(CURSOR_ID), eq(0L), any(OffsetDateTime.class));
+    }
+
+    @Test
     void fullRun_startsAtZeroAndWritesNothingWhenNoCursorIsPersisted() throws Exception {
         when(ingestStateRepository.findById(CURSOR_ID)).thenReturn(Optional.empty());
         when(screenshotRepository.findPageWithoutBlurhash(anyLong(), any(PageRequest.class))).thenReturn(List.of());

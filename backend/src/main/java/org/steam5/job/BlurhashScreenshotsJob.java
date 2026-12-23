@@ -131,6 +131,14 @@ public class BlurhashScreenshotsJob implements Job {
                     encoded += c.encoded;
                     failed += c.failed;
                 }
+                if (batch.size() < pageSize && scanned < batchLimit) {
+                    // A short page means the queue is exhausted even though we never saw an
+                    // empty page; reset now so the next run does not start past the end.
+                    if (cursorId > 0L) {
+                        ingestStateRepository.upsert(CURSOR_ID, 0L, OffsetDateTime.now());
+                    }
+                    break;
+                }
                 more = (batch.size() == pageSize) && scanned < batchLimit;
             }
             if (scanned >= batchLimit) {
