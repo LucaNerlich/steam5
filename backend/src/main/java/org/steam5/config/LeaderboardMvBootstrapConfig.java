@@ -83,44 +83,83 @@ public class LeaderboardMvBootstrapConfig {
             connection.setAutoCommit(true);
 
             final Optional<Boolean> existingPopulatedState = queryIsPopulated(connection, mv.type().viewName());
-            if (existingPopulatedState.isPresent()) {
-                log.info("Materialized view {} already exists — skipping creation", mv.type().viewName());
-            } else {
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute(createViewSql);
-                }
-                log.info("Created materialized view {} (WITH NO DATA)", mv.type().viewName());
-            }
-
             final Optional<Boolean> indexValidity = indexValidity(connection, mv.indexName());
-            if (indexValidity.isPresent() && indexValidity.get()) {
-                log.info("Index {} already exists and is valid — skipping creation", mv.indexName());
-            } else {
-                if (indexValidity.isPresent()) {
-                    // An aborted CREATE INDEX CONCURRENTLY leaves an INVALID index with the
-                    // same name; PostgreSQL refuses concurrent refreshes against it, so rebuild.
-                    log.warn("Index {} exists but is invalid — recreating", mv.indexName());
-                    try (Statement statement = connection.createStatement()) {
-                        statement.execute("DROP INDEX CONCURRENTLY IF EXISTS " + mv.indexName());
-                    }
-                }
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute(createIndexSql);
-                }
-                log.info("Created unique index {}", mv.indexName());
-            }
+            final boolean needCreateView = existingPopulatedState.isEmpty();
+            final boolean needIndexWork = !indexValidity.orElse(false);
+            final boolean needRefresh = !existingPopulatedState.orElse(false);
+            final boolean needsLongWork = needCreateView || needIndexWork || needRefresh;
 
-            final boolean populated = existingPopulatedState.orElse(false);
-            if (!populated) {
-                log.info("Materialized view {} not yet populated — running initial REFRESH", mv.type().viewName());
-                try (Statement statement = connection.createStatement()) {
-                    // The initial population can outlast the pooled 120s runaway-query guard.
-                    statement.execute("SET statement_timeout = 0");
-                    statement.execute("REFRESH MATERIALIZED VIEW " + mv.type().viewName());
-                }
-                recordRefreshState(connection, mv.type());
-                log.info("Populated materialized view {}", mv.type().viewName());
+            // Bootstrap DDL and the initial REFRESH can outlast the pooled 120s runaway-query
+            // guard; exempt this session for the work and restore its previous timeout before
+            // the connection returns to the pool.
+            final String originalTimeout = needsLongWork ? readStatementTimeout(connection) : null;
+            if (needsLongWork) {
+                exemptStatementTimeout(connection);
             }
+            try {
+                if (existingPopulatedState.isPresent()) {
+                    log.info("Materialized view {} already exists — skipping creation", mv.type().viewName());
+                } else {
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute(createViewSql);
+                    }
+                    log.info("Created materialized view {} (WITH NO DATA)", mv.type().viewName());
+                }
+
+                if (indexValidity.isPresent() && indexValidity.get()) {
+                    log.info("Index {} already exists and is valid — skipping creation", mv.indexName());
+                } else {
+                    if (indexValidity.isPresent()) {
+                        // An aborted CREATE INDEX CONCURRENTLY leaves an INVALID index with the
+                        // same name; PostgreSQL refuses concurrent refreshes against it, so rebuild.
+                        log.warn("Index {} exists but is invalid — recreating", mv.indexName());
+                        try (Statement statement = connection.createStatement()) {
+                            statement.execute("DROP INDEX CONCURRENTLY IF EXISTS " + mv.indexName());
+                        }
+                    }
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute(createIndexSql);
+                    }
+                    log.info("Created unique index {}", mv.indexName());
+                }
+
+                if (needRefresh) {
+                    log.info("Materialized view {} not yet populated — running initial REFRESH", mv.type().viewName());
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute("REFRESH MATERIALIZED VIEW " + mv.type().viewName());
+                    }
+                    recordRefreshState(connection, mv.type());
+                    log.info("Populated materialized view {}", mv.type().viewName());
+                }
+            } finally {
+                if (needsLongWork) {
+                    restoreStatementTimeout(connection, originalTimeout);
+                }
+            }
+        }
+    }
+
+    private static String readStatementTimeout(final Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SHOW statement_timeout")) {
+            return rs.next() ? rs.getString(1) : null;
+        }
+    }
+
+    private static void exemptStatementTimeout(final Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SET statement_timeout = 0");
+        }
+    }
+
+    private static void restoreStatementTimeout(final Connection connection, final String timeout) {
+        if (timeout == null) return;
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT set_config('statement_timeout', ?, false)")) {
+            ps.setString(1, timeout);
+            ps.execute();
+        } catch (SQLException e) {
+            log.warn("Could not restore statement_timeout={} on the bootstrap connection", timeout, e);
         }
     }
 
