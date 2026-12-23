@@ -51,7 +51,7 @@ function notifySubscribers(): void {
 
 const subscribers = new Set<() => void>();
 
-function subscribe(onStoreChange: () => void): () => void {
+export function subscribeStoredDay(onStoreChange: () => void): () => void {
     subscribers.add(onStoreChange);
     const handleStorage = (event: StorageEvent) => {
         if (event.storageArea === window.localStorage) notifySubscribers();
@@ -87,7 +87,7 @@ export function notifyStoredDayChanged(): void {
  */
 export default function useStoredDay(gameDate: string | undefined): StoredDay | null {
     return useSyncExternalStore(
-        subscribe,
+        subscribeStoredDay,
         () => (gameDate ? readSnapshot(gameDate) : null),
         () => null,
     );
