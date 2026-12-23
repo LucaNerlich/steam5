@@ -1,5 +1,5 @@
 import {formatDate} from "@/lib/format";
-import {BACKEND_ORIGIN, BACKEND_TIMEOUT_MS} from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 
 export type YearRewindListResponse = {
     steamId: string;
@@ -102,26 +102,20 @@ export type YearRewindResponse = {
 /**
  * Guarded optional loader for the profile's rewind-year list. Returns null on any
  * failure (HTTP error, timeout, parse error) so callers can render without it.
- * Defaults to a no-store fetch for the force-dynamic rewind page; the profile page
- * passes {revalidate: 300} so it does not opt the route out of ISR.
+ * Without options the fetch follows the caller route's caching (the force-dynamic rewind
+ * page stays uncached); passing {revalidate: N} tags it profile:<steamId> for ISR.
  */
 export async function fetchRewindList(
     steamId: string,
     options: { revalidate?: number } = {},
 ): Promise<YearRewindListResponse | null> {
-    try {
-        const res = await fetch(`${BACKEND_ORIGIN}/api/profile/${encodeURIComponent(steamId)}/rewind`, {
-            signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-            headers: {accept: "application/json"},
-            ...(options.revalidate === undefined
-                ? {cache: "no-store"}
-                : {next: {revalidate: options.revalidate, tags: [`profile:${steamId}`]}}),
-        });
-        if (!res.ok) return null;
-        return await res.json() as YearRewindListResponse;
-    } catch {
-        return null;
-    }
+    const {data} = await fetchBackendJson<YearRewindListResponse>(
+        `/api/profile/${encodeURIComponent(steamId)}/rewind`,
+        options.revalidate === undefined
+            ? {}
+            : {revalidate: options.revalidate, tags: [`profile:${steamId}`]},
+    );
+    return data;
 }
 
 export function biasCopy(bias: string): { title: string; detail: string } {
