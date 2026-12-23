@@ -14,9 +14,12 @@ const TOP = 18;  // space for month labels
 // Build 53×7 grid starting from Monday of the week 364 days ago
 function buildHeatmapGrid(avgByDay: Map<string, number>, todayUtc: string) {
     const today = new Date(todayUtc + "T00:00:00Z");
+    // The profile API only fetches today-364..today; earlier leading cells have no data.
+    const fetchedStart = new Date(today);
+    fetchedStart.setUTCDate(fetchedStart.getUTCDate() - 364);
+    const fetchedStartStr = fetchedStart.toISOString().slice(0, 10);
     // Go back 364 days, then back to Monday
-    const start = new Date(today);
-    start.setUTCDate(start.getUTCDate() - 364);
+    const start = new Date(fetchedStart);
     const dowStart = (start.getUTCDay() + 6) % 7; // 0=Mon
     start.setUTCDate(start.getUTCDate() - dowStart);
 
@@ -32,7 +35,7 @@ function buildHeatmapGrid(avgByDay: Map<string, number>, todayUtc: string) {
         for (let d = 0; d < DAYS; d++) {
             const dateStr = cur.toISOString().slice(0, 10);
             const avg = avgByDay.get(dateStr) ?? null;
-            if (dateStr <= todayUtc) {
+            if (dateStr >= fetchedStartStr && dateStr <= todayUtc) {
                 cells.push({dateStr, week: w, day: d, avg});
             }
 

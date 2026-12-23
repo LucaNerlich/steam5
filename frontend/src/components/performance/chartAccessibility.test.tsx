@@ -110,6 +110,16 @@ describe('performance charts expose their values', () => {
             vi.useRealTimers();
         }
     });
+    it('CalendarHeatmap does not paint leading cells before the fetched 365-day window', () => {
+        // 2026-12-23 is a Wednesday: Monday of that week is 2025-12-22, two days before
+        // the API's 2025-12-24..2026-12-23 window. Those days were never fetched.
+        const html = renderToStaticMarkup(<CalendarHeatmap rounds={[]} todayUtc="2026-12-23"/>);
+
+        expect(html).toContain('2025-12-24');
+        expect(html).not.toContain('2025-12-23:');
+        expect(html).not.toContain('2025-12-22:');
+    });
+
     it('CalendarHeatmap names the best day without an unweighted daily average', () => {
         const today = new Date().toISOString().slice(0, 10);
         const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
