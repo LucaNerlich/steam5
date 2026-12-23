@@ -66,14 +66,24 @@ describe('resolveMovieSource', () => {
         expect(picked.type).toBeUndefined();
     });
 
-    it('prefers H.264 HLS over AV1 DASH when only those exist (Safari plays HLS natively)', () => {
+    it('prefers H.264 HLS over AV1 DASH when native HLS is supported (Safari)', () => {
+        const picked = resolveMovieSource(movie({
+            hlsH264: 'https://cdn.example/hls_264_master.m3u8',
+            dashAv1: 'https://cdn.example/dash_av1.mpd',
+        }), true);
+
+        expect(picked.src).toBe('https://cdn.example/hls_264_master.m3u8');
+        expect(picked.format).toBe('application/vnd.apple.mpegurl');
+    });
+
+    it('prefers AV1 DASH over HLS when native HLS is unavailable (Chrome/Firefox)', () => {
         const picked = resolveMovieSource(movie({
             hlsH264: 'https://cdn.example/hls_264_master.m3u8',
             dashAv1: 'https://cdn.example/dash_av1.mpd',
         }));
 
-        expect(picked.src).toBe('https://cdn.example/hls_264_master.m3u8');
-        expect(picked.format).toBe('application/vnd.apple.mpegurl');
+        expect(picked.src).toBe('https://cdn.example/dash_av1.mpd');
+        expect(picked.format).toBe('application/dash+xml');
     });
 
     it('still picks a DASH manifest when no progressive file exists', () => {

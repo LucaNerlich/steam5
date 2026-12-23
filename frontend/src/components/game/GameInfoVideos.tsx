@@ -1,6 +1,6 @@
 "use client";
 
-import React, {useEffect, useRef} from "react";
+import React, {useEffect, useRef, useState} from "react";
 import Image from "next/image";
 import type {Movie as SteamMovie} from "@/types/review-game";
 
@@ -32,12 +32,14 @@ export function textCaption(caption: string | null | undefined): HTMLElement {
  * only where the browser supports it natively, and an AV1 DASH manifest additionally
  * needs an AV1 decoder (Safari and pre-AV1 hardware cannot play it). Picking a stream
  * the browser cannot decode left the slide black while a playable one was available. */
-export function resolveMovieSource(movie: SteamMovie): {
+export function resolveMovieSource(movie: SteamMovie, hlsSupported = false): {
     src: string;
     type: string | undefined;
     format: string | undefined;
 } {
-    const ordered = [movie.mp4, movie.webm, movie.dashH264, movie.hlsH264, movie.dashAv1];
+    const ordered = hlsSupported
+        ? [movie.mp4, movie.webm, movie.dashH264, movie.hlsH264, movie.dashAv1]
+        : [movie.mp4, movie.webm, movie.dashH264, movie.dashAv1];
     const rawSrc = ordered.find((entry) => Boolean(entry));
     const normalizedSrc = normalizeUrl(rawSrc as string | null | undefined);
     if (!normalizedSrc) {
@@ -95,6 +97,12 @@ export default function GameInfoVideos({appId, movies}: {
     // bump this counter). A ref is a plain property write. Declared at the
     // component top level — hooks cannot live inside the effect body.
     const playerGenerationRef = useRef(0);
+    // Native <video> plays HLS only in Safari/iOS; Chrome/Firefox need dash.js for DASH.
+    // Resolved after mount so SSR and hydration render the same attributes.
+    const [hlsSupported, setHlsSupported] = useState(false);
+    useEffect(() => {
+        setHlsSupported(document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "");
+    }, []);
 
     useEffect(() => {
         if (!hasMovies) return;
@@ -200,7 +208,7 @@ export default function GameInfoVideos({appId, movies}: {
             <h3>Videos</h3>
             <div className="game-info__videos">
                 {movies.map((m) => {
-                    const {src: videoSrc, type: fancyboxType, format: fancyboxFormat} = resolveMovieSource(m);
+                    const {src: videoSrc, type: fancyboxType, format: fancyboxFormat} = resolveMovieSource(m, hlsSupported);
                     const thumbSrc = normalizeUrl(m.thumbnail);
                     if (!videoSrc || !thumbSrc) return null;
                     return (
