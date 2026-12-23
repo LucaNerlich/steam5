@@ -245,8 +245,8 @@ npm run dev
 ## Query Performance Notes
 
 - `guesses` date-range queries (for example `findAllBetween`, `findSeasonStats`, `findSeasonLongestStreaks`) rely on `idx_guesses_game_date`.
-- Leaderboard reads (`/api/leaderboard/all`, `/monthly`, `/weekly?floating=true`, `/season`) are served
-  from materialized views (`mv_leaderboard_all_time`, `mv_leaderboard_monthly`, `mv_leaderboard_weekly`,
+- Leaderboard reads (`/api/leaderboard/all`, `/weekly?floating=true`, `/season`) are served
+  from materialized views (`mv_leaderboard_all_time`, `mv_leaderboard_weekly`,
   `mv_leaderboard_season` — see `backend/src/main/resources/db/mv-leaderboard-*.sql`) instead of
   aggregating `guesses` on every request. This moves the expensive `GROUP BY steam_id` aggregation off
   the request path and gives every app instance a single shared, consistent read model — unlike
@@ -258,9 +258,9 @@ npm run dev
   `findAllBetween` query, as before.
   - Staleness is bounded by refresh cadence, not by the Caffeine TTL: each MV is refreshed by its own
     Quartz job (`LeaderboardRefreshJob`, one per type via `JobDataMap`, gated by
-    `jobs.leaderboard-refresh-<type>.enabled`) on a nightly cron (00:40/00:42/00:44/00:46 UTC for
-    all-time/monthly/weekly/season respectively, staggered after `seasons-finalizer` at 00:25 so season
-    boundaries are settled) plus, for all-time/monthly/weekly only, an additional 10-minute interval
+    `jobs.leaderboard-refresh-<type>.enabled`) on a nightly cron (00:40/00:44/00:46 UTC for
+    all-time/weekly/season respectively, staggered after `seasons-finalizer` at 00:25 so season
+    boundaries are settled) plus, for all-time/weekly only, an additional 10-minute interval
     trigger matching the `leaderboard-static` cache TTL. The season MV intentionally has no intraday
     trigger — its window depends on season rollover timing, not intraday freshness.
   - **Zero-touch by default**, no manual `psql` step required: `LeaderboardMvBootstrapConfig` (an
@@ -284,7 +284,7 @@ npm run dev
     `REFRESH` or the corresponding scheduled job runs.
   - Each successful refresh also writes a row to `leaderboard_refresh_state` (an ordinary Hibernate-managed
     table, unlike the MVs themselves), which `LeaderboardController` exposes via an
-    `X-Leaderboard-Refreshed-At` response header (ISO-8601) on `/monthly`, `/weekly?floating=true`,
+    `X-Leaderboard-Refreshed-At` response header (ISO-8601) on `/weekly?floating=true`,
     `/season`, and `/all` — omitted until the first refresh completes. The frontend renders this as a
     localized "Last updated" line below the all-time/season/weekly-floating leaderboards.
   - Every `u.*` column in each MV's `SELECT` is listed explicitly in its `GROUP BY` (not just
@@ -295,10 +295,10 @@ npm run dev
     **If your database still has MVs created before this fix**, they carry that old dependency and won't
     self-correct — drop and let the app's bootstrap recreate them:
     ```sql
-    DROP MATERIALIZED VIEW IF EXISTS mv_leaderboard_all_time, mv_leaderboard_monthly, mv_leaderboard_weekly, mv_leaderboard_season CASCADE;
+    DROP MATERIALIZED VIEW IF EXISTS mv_leaderboard_all_time, mv_leaderboard_weekly, mv_leaderboard_season CASCADE;
     ```
     Run this once (before a `pg_restore --clean`, or any other operation touching `users_pkey`), then
-    restart the app — `LeaderboardMvBootstrapConfig` recreates and immediately populates all four.
+    restart the app — `LeaderboardMvBootstrapConfig` recreates and immediately populates these three.
   - A hook to trigger a season-MV refresh directly from `SeasonService#finalizeSeason`/`#ensureSeasonForDate`
     was considered but intentionally not added: the season job's 00:46 UTC cron already runs after
     `seasons-finalizer` (00:25), so the extra coupling wasn't justified. Revisit if season rollover timing

@@ -85,7 +85,7 @@ public class LeaderboardService {
     }
 
     /**
-     * Shared assembly step for the four materialized-view-backed leaderboards: overlays each
+     * Shared assembly step for the three materialized-view-backed leaderboards: overlays each
      * row's current streak (computed live from {@code findCurrentStreaks}) onto the
      * pre-aggregated MV columns. Row order (total points descending) comes from the MV query.
      */

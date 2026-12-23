@@ -33,8 +33,8 @@
 --   review_game_pick(pick_date, app_id) as uq_review_pick_date_app,
 --   comment_reactions(comment_id, steam_id, reaction_type) as uq_comment_reaction, and the
 --   single-column unique constraints on details.Developer/Genre/Category/Publisher).
--- * The 6 materialized-view unique indexes required for REFRESH ... CONCURRENTLY
---   (ux_mv_leaderboard_all_time_steam_id, ux_mv_leaderboard_monthly_steam_id,
+-- * The 5 materialized-view unique indexes required for REFRESH ... CONCURRENTLY
+--   (ux_mv_leaderboard_all_time_steam_id,
 --   ux_mv_leaderboard_weekly_steam_id, ux_mv_leaderboard_season_steam_id,
 --   ux_mv_hardest_games_app_id, ux_mv_perfect_days_entry) are auto-bootstrapped at app startup
 --   by LeaderboardMvBootstrapConfig from their own mv-*.sql files -- not duplicated here, since

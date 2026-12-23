@@ -33,7 +33,7 @@ public class ReviewGameStateService {
     /** One in-JVM generator at a time: the DB advisory lock only guards the short persist. */
     private final java.util.concurrent.atomic.AtomicBoolean generating = new java.util.concurrent.atomic.AtomicBoolean(false);
 
-    // Owned here, not by the Quartz job: /today, /weekly and /monthly also generate picks,
+    // Owned here, not by the Quartz job: /today and /weekly also generate picks,
     // and the Steam5DailyPicksMissing alert means "picks are available", not "the job ran".
     private final java.util.concurrent.atomic.AtomicLong lastSuccessEpochSeconds = new java.util.concurrent.atomic.AtomicLong(0L);
     private final java.util.concurrent.atomic.AtomicLong lastSuccessSize = new java.util.concurrent.atomic.AtomicLong(0L);
