@@ -28,21 +28,19 @@ public class BlurhashAvatarJob implements Job {
     public void execute(final JobExecutionContext context) throws JobExecutionException {
 
         final Object steamIdObj = context.getMergedJobDataMap() != null ? context.getMergedJobDataMap().get("steamId") : null;
-        if (steamIdObj != null) {
-            final String steamId = String.valueOf(steamIdObj);
-            if (steamId != null) {
-                try {
-                    int encoded = encodeForSteamId(steamId);
-                    log.info("Targeted BlurhashAvatarJob finished for steamId={} encoded={}", steamId, encoded);
-                    return;
-                } catch (Exception e) {
-                    log.warn("Targeted BlurhashAvatarJob failed for steamId {}", steamId, e);
-                    return;
-                }
-            }
+        if (steamIdObj == null) {
+            log.error("SteamId job data parameter is missing");
+            throw new JobExecutionException("SteamId job data parameter is missing");
         }
 
-        log.error("SteamId job data parameter is missing");
+        final String steamId = String.valueOf(steamIdObj);
+        try {
+            int encoded = encodeForSteamId(steamId);
+            log.info("Targeted BlurhashAvatarJob finished for steamId={} encoded={}", steamId, encoded);
+        } catch (Exception e) {
+            log.warn("Targeted BlurhashAvatarJob failed for steamId {}", steamId, e);
+            throw new JobExecutionException(e, false);
+        }
     }
 
     public int encodeForSteamId(final String steamId) {

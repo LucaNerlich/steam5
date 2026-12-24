@@ -1,6 +1,9 @@
 package org.steam5.job;
 
 import org.junit.jupiter.api.Test;
+import org.quartz.JobDataMap;
+import org.quartz.JobExecutionContext;
+import org.quartz.JobExecutionException;
 import org.steam5.domain.User;
 import org.steam5.repository.UserRepository;
 import org.steam5.service.BlurhashService;
@@ -8,6 +11,7 @@ import org.steam5.service.BlurhashService;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -56,6 +60,25 @@ class BlurhashAvatarJobTest {
         verify(userRepository, times(1)).updateAvatarBlurhash("steam-1", "THUMB-HASH", null);
         verify(userRepository, times(1)).updateAvatarFullBlurhash("steam-1", "FULL-HASH", null);
         verify(userRepository, never()).save(user);
+    }
+
+    @Test
+    void execute_propagatesFailureAsJobExecutionException() {
+        final JobExecutionContext context = mock(JobExecutionContext.class);
+        final JobDataMap data = new JobDataMap();
+        data.put("steamId", "steam-1");
+        when(context.getMergedJobDataMap()).thenReturn(data);
+        when(userRepository.findById("steam-1")).thenThrow(new RuntimeException("db down"));
+
+        assertThrows(JobExecutionException.class, () -> job.execute(context));
+    }
+
+    @Test
+    void execute_rejectsMissingSteamIdAsJobExecutionException() {
+        final JobExecutionContext context = mock(JobExecutionContext.class);
+        when(context.getMergedJobDataMap()).thenReturn(new JobDataMap());
+
+        assertThrows(JobExecutionException.class, () -> job.execute(context));
     }
 
     private static User userWithAvatars() {
