@@ -233,9 +233,9 @@ export default function ReviewGuesserRound({
     const validatedLatestIndex = Object.keys(validatedResults).reduce((max, key) => Math.max(max, Number(key)), 0);
     const latestRoundForShare = validatedLatestIndex || latestStoredRoundIndex;
     const latestForShare = validatedLatestIndex > 0 ? validatedResults[validatedLatestIndex] : latestResult;
-    const shareResults = !serverGuessesLoading && Object.keys(validatedResults).length > 0
-        ? validatedResults
-        : undefined;
+    // Always pass the pick-validated map (possibly empty): an undefined sentinel made
+    // ShareControls/RoundSummary fall back to raw localStorage while server guesses load.
+    const shareResults = validatedResults;
     return (
         <>
             {play.phase !== "graded" && (
