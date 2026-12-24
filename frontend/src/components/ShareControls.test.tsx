@@ -59,7 +59,6 @@ describe('ShareControls share block markup', () => {
                 latestRound={5}
                 latest={{...result, appId: 5}}
                 results={results}
-                hasServerResults
             />,
         );
 
@@ -78,7 +77,6 @@ describe('ShareControls share block markup', () => {
                 latestRound={5}
                 latest={{...result, appId: 5}}
                 results={results}
-                hasServerResults
             />,
         );
 

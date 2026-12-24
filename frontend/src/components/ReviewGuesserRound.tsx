@@ -267,7 +267,6 @@ export default function ReviewGuesserRound({
                     latestRound={latestRoundForShare}
                     latest={latestForShare}
                     shareResults={shareResults}
-                    hasServerResults={hasServerResults}
                     signedIn={isSignedIn}
                     signedOutDuringPlay={signedOutDuringPlay}
                 />
