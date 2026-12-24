@@ -141,8 +141,9 @@ class SteamAppReviewsFetcherTest {
         when(reviewsCfg.getBatchLimit()).thenReturn(10);
         when(ingestStateRepository.findById("steam_app_reviews")).thenReturn(Optional.empty());
 
+        final Page<SteamAppIndex> firstPage = pageOf(220L, 221L);
         when(appIndexRepository.findByAppIdGreaterThan(any(), any(PageRequest.class)))
-                .thenReturn(pageOf(220L, 221L));
+                .thenReturn(firstPage);
         when(jsonHttpClient.getJson(anyString()))
                 .thenReturn(new ObjectMapper().readTree(
                         "{\"response\":{\"query_summary\":{\"total_positive\":10,\"total_negative\":2}}}"))
