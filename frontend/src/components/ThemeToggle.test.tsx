@@ -45,6 +45,26 @@ describe('ThemeToggle OS following', () => {
         document.cookie = 'theme=; max-age=0; path=/';
     });
 
+    it('reads the theme cookie when initializing the client theme', async () => {
+        document.cookie = 'theme=light; path=/';
+        window.localStorage.clear();
+        matches = true; // OS prefers dark
+        vi.resetModules();
+        const {default: FreshThemeToggle} = await import('./ThemeToggle');
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        await act(async () => root.render(<FreshThemeToggle/>));
+
+        expect(container.querySelector('svg path')?.getAttribute('d')).toContain('M12.74 2.25');
+        await act(async () => container.querySelector('button')!.click());
+        expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+
+        act(() => root.unmount());
+        container.remove();
+        document.cookie = 'theme=; max-age=0; path=/';
+    });
+
     it('keeps following the OS after the first change instead of pinning a choice', async () => {
         const container = document.createElement('div');
         document.body.appendChild(container);
