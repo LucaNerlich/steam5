@@ -287,20 +287,12 @@ public class CommentService {
         if (user == null) {
             return new AuthorDto(steamId, steamId, null);
         }
-        final String avatar = (user.getAvatarFull() != null && !user.getAvatarFull().isBlank())
-                ? user.getAvatarFull()
-                : user.getAvatar();
-        return new AuthorDto(user.getSteamId(), resolveDisplayName(steamId, user), avatar);
+        return new AuthorDto(user.getSteamId(), resolveDisplayName(steamId, user), user.displayAvatar());
     }
 
     /** Prefers the user's persona name, falling back to the raw Steam ID when unresolved or blank. */
     private static String resolveDisplayName(final String steamId, final User user) {
-        if (user == null) {
-            return steamId;
-        }
-        return (user.getPersonaName() != null && !user.getPersonaName().isBlank())
-                ? user.getPersonaName()
-                : user.getSteamId();
+        return user != null ? user.displayName() : steamId;
     }
 
     /**

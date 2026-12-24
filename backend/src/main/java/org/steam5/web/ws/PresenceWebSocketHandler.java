@@ -51,9 +51,7 @@ public class PresenceWebSocketHandler extends TextWebSocketHandler {
                     final Optional<User> user = userRepository.findById(steamId);
                     user.ifPresent(u -> {
                         session.getAttributes().put(RoundPresenceService.ATTR_PERSONA_NAME, u.getPersonaName());
-                        final String avatarUrl = (u.getAvatarFull() != null && !u.getAvatarFull().isBlank())
-                                ? u.getAvatarFull() : u.getAvatar();
-                        session.getAttributes().put(RoundPresenceService.ATTR_AVATAR, avatarUrl);
+                        session.getAttributes().put(RoundPresenceService.ATTR_AVATAR, u.displayAvatar());
                     });
                 } catch (Exception e) {
                     log.debug("Failed to load user {} for presence session {}: {}",

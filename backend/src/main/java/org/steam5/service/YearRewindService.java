@@ -69,7 +69,7 @@ public class YearRewindService {
         }
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("steamId", steamId);
-        out.put("personaName", displayName(user));
+        out.put("personaName", user.displayName());
         out.put("productName", "Your Year in Steam5");
         out.put("minRounds", YearRewindWindow.MIN_ROUNDS);
         out.put("years", years);
@@ -373,9 +373,9 @@ public class YearRewindService {
     private Map<String, Object> unavailable(final User user, final int year, final String reason) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("steamId", user.getSteamId());
-        out.put("personaName", displayName(user));
-        out.put("avatar", avatar(user));
-        out.put("avatarBlurdata", avatarBlurdata(user));
+        out.put("personaName", user.displayName());
+        out.put("avatar", user.displayAvatar());
+        out.put("avatarBlurdata", user.displayAvatarBlurdata());
         out.put("productName", "Your Year in Steam5");
         out.put("year", year);
         out.put("available", false);
@@ -395,9 +395,9 @@ public class YearRewindService {
     private Map<String, Object> basePayload(final User user, final YearRewindWindow window) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("steamId", user.getSteamId());
-        out.put("personaName", displayName(user));
-        out.put("avatar", avatar(user));
-        out.put("avatarBlurdata", avatarBlurdata(user));
+        out.put("personaName", user.displayName());
+        out.put("avatar", user.displayAvatar());
+        out.put("avatarBlurdata", user.displayAvatarBlurdata());
         out.put("productName", "Your Year in Steam5");
         out.put("year", window.year());
         out.put("share", Map.of(
@@ -498,21 +498,4 @@ public class YearRewindService {
         return "BALANCED";
     }
 
-    private static String displayName(final User user) {
-        return (user.getPersonaName() != null && !user.getPersonaName().isBlank())
-                ? user.getPersonaName()
-                : user.getSteamId();
-    }
-
-    private static String avatar(final User user) {
-        return (user.getAvatarFull() != null && !user.getAvatarFull().isBlank())
-                ? user.getAvatarFull()
-                : user.getAvatar();
-    }
-
-    private static String avatarBlurdata(final User user) {
-        return (user.getBlurdataAvatarFull() != null && !user.getBlurdataAvatarFull().isBlank())
-                ? user.getBlurdataAvatarFull()
-                : user.getBlurdataAvatar();
-    }
 }
