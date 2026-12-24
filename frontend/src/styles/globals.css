@@ -6,11 +6,24 @@
     navigation: auto;
 }
 
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
+    }
+}
+
 html {
-    scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     color-scheme: light dark;
     box-sizing: border-box;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html {
+        scroll-behavior: smooth;
+    }
 }
 
 html,
