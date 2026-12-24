@@ -57,6 +57,9 @@ public class LeaderboardRefreshService {
         } else if (!concurrent) {
             log.warn("{} has no valid unique index — running non-concurrent REFRESH", viewName);
         }
+        // A healthy refresh can outlast the 120s runaway-query guard set on every pooled
+        // connection; exempt this transaction only (SET LOCAL).
+        jdbcTemplate.execute("SET LOCAL statement_timeout = 0");
         // viewName comes from the enum's whitelist, never from a caller-supplied string.
         jdbcTemplate.execute("REFRESH MATERIALIZED VIEW " + (concurrent ? "CONCURRENTLY " : "") + viewName);
         refreshStateRepository.save(new LeaderboardRefreshState(type, OffsetDateTime.now()));
