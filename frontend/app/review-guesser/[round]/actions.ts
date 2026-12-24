@@ -3,7 +3,7 @@
 import type {GuessResponse} from "@/types/review-game";
 import {getAuth} from '@/lib/serverAuth';
 import {allowedBackendOrigin} from '@/lib/requestOrigin';
-import {BACKEND_TIMEOUT_MS} from '@/lib/backend';
+import {BACKEND_ORIGIN, BACKEND_TIMEOUT_MS, bearerAuthHeaders} from '@/lib/backend';
 import {loadTodayState} from '@/lib/reviewGameServer';
 
 const MAX_BUCKET_GUESS_LENGTH = 50;
@@ -52,28 +52,31 @@ export async function submitGuessAction(_prev: GuessActionState | undefined, for
     }
 
     try {
-        const configuredBackend = process.env.NEXT_PUBLIC_API_DOMAIN || 'http://localhost:8080';
-        const backend = allowedBackendOrigin(configuredBackend);
-        if (!backend) {
-            console.error('Blocked guess bearer egress: untrusted backend origin', configuredBackend);
+        const authHeaders = token ? bearerAuthHeaders(token) : null;
+        // The anonymous path still needs a trusted origin for /today and /guess; a
+        // missing bearer header for a token request means the origin was rejected.
+        if (!allowedBackendOrigin(BACKEND_ORIGIN) || (token && !authHeaders)) {
+            console.error('Blocked guess bearer egress: untrusted backend origin', BACKEND_ORIGIN);
             return {ok: false, appId: requestedAppId, error: 'Could not reach the game service — please try again.'};
         }
         // Reject values that are not one of today's bucket labels so arbitrary strings
         // never reach the backend (which would persist them verbatim and grade them
         // leniently). Fail closed when today's buckets cannot be loaded.
-        const allowedBuckets = await loadTodayBuckets(backend);
+        const allowedBuckets = await loadTodayBuckets(BACKEND_ORIGIN);
         if (!allowedBuckets) {
             return {ok: false, appId, error: 'Could not load today’s game — please try again'};
         }
         if (!allowedBuckets.includes(bucketGuess)) {
             return {ok: false, appId, error: 'Invalid input'};
         }
-        const url = token ? `${backend}/api/review-game/guess-auth` : `${backend}/api/review-game/guess`;
-        const reqHeaders: Record<string, string> = {'content-type': 'application/json', 'accept': 'application/json'};
-        if (token) reqHeaders['authorization'] = `Bearer ${token}`;
+        const url = token ? `${BACKEND_ORIGIN}/api/review-game/guess-auth` : `${BACKEND_ORIGIN}/api/review-game/guess`;
         const res = await fetch(url, {
             method: 'POST',
-            headers: reqHeaders,
+            headers: {
+                'content-type': 'application/json',
+                'accept': 'application/json',
+                ...(authHeaders ?? {}),
+            },
             body: JSON.stringify({appId, bucketGuess}),
             signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
             // Avoid caching mutations

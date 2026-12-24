@@ -10,7 +10,13 @@ vi.mock('next/headers', () => ({
     headers: async () => ({get: headerGet}),
 }));
 
-import {submitGuessAction} from './actions';
+let submitGuessAction: typeof import('./actions').submitGuessAction;
+
+/** The action and BACKEND_ORIGIN read their env at module scope, so each case loads a fresh copy. */
+async function loadActions() {
+    vi.resetModules();
+    ({submitGuessAction} = await import('./actions'));
+}
 
 const BACKEND = 'http://backend.test';
 
@@ -34,13 +40,14 @@ const todayBody = {buckets: ['Positive', 'Negative']};
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-beforeEach(() => {
+beforeEach(async () => {
     process.env.NEXT_PUBLIC_API_DOMAIN = BACKEND;
     cookieGet.mockReset();
     headerGet.mockReset();
     headerGet.mockReturnValue(null);
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
+    await loadActions();
 });
 
 afterEach(() => {
@@ -59,6 +66,7 @@ describe('submitGuessAction backend origin', () => {
         vi.stubEnv('NODE_ENV', 'production');
         process.env.NEXT_PUBLIC_API_DOMAIN = 'http://evil.example:8080';
         cookieGet.mockReturnValue({value: 'token'});
+        await loadActions();
 
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -73,6 +81,7 @@ describe('submitGuessAction backend origin', () => {
         vi.stubEnv('NODE_ENV', 'production');
         process.env.NEXT_PUBLIC_API_DOMAIN = 'https://api.example.com';
         cookieGet.mockReturnValue(undefined);
+        await loadActions();
         fetchMock.mockResolvedValueOnce(mockResponse(200, todayBody));
         fetchMock.mockResolvedValueOnce(mockResponse(200, okBody));
 

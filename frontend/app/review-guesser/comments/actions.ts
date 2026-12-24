@@ -1,8 +1,7 @@
 'use server';
 
 import {getAuth} from '@/lib/serverAuth';
-import {allowedBackendOrigin} from '@/lib/requestOrigin';
-import {BACKEND_TIMEOUT_MS} from '@/lib/backend';
+import {BACKEND_ORIGIN, BACKEND_TIMEOUT_MS, bearerAuthHeaders} from '@/lib/backend';
 
 const MAX_BODY_LENGTH = 1000;
 
@@ -65,20 +64,19 @@ export async function postCommentAction(
     }
 
     try {
-        const configuredBackend = process.env.NEXT_PUBLIC_API_DOMAIN || 'http://localhost:8080';
-        const backend = allowedBackendOrigin(configuredBackend);
-        if (!backend) {
-            console.error('Blocked comment bearer egress: untrusted backend origin', configuredBackend);
+        const authHeaders = bearerAuthHeaders(token);
+        if (!authHeaders) {
+            console.error('Blocked comment bearer egress: untrusted backend origin', BACKEND_ORIGIN);
             return {ok: false, error: 'Could not reach the comment service — please try again.'};
         }
         const res = await fetch(
-            `${backend}/api/review-game/comments/${encodeURIComponent(gameDate)}`,
+            `${BACKEND_ORIGIN}/api/review-game/comments/${encodeURIComponent(gameDate)}`,
             {
                 method: 'POST',
                 headers: {
                     'content-type': 'application/json',
                     accept: 'application/json',
-                    authorization: `Bearer ${token}`,
+                    ...authHeaders,
                 },
                 body: JSON.stringify({body}),
                 cache: 'no-store',
