@@ -3,7 +3,7 @@
 --
 -- Same aggregation as mv-leaderboard-all-time.sql (see that file's header for the
 -- too-high/too-low regex explanation), scoped to the 7 days ending on
--- (now() AT TIME ZONE 'UTC')::date. See mv-leaderboard-monthly.sql's header for why this is
+-- (now() AT TIME ZONE 'UTC')::date. See mv-leaderboard-season.sql's header for why this is
 -- computed explicitly in UTC rather than using bare CURRENT_DATE.
 --
 -- Does NOT back the non-floating `/weekly` variant (the previous full Monday-Sunday week) —

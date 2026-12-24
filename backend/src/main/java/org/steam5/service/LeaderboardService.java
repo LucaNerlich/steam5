@@ -60,16 +60,6 @@ public class LeaderboardService {
     }
 
     /**
-     * Builds the rolling 30-day leaderboard from {@code mv_leaderboard_monthly}.
-     * See backend/src/main/resources/db/mv-leaderboard-monthly.sql for the window definition.
-     *
-     * @param today the date used to calculate current streaks
-     */
-    public List<LeaderEntry> buildMonthlyLeaderboard(final LocalDate today) {
-        return buildFromMv(leaderboardMvRepository.findMonthly(), today);
-    }
-
-    /**
      * Builds the rolling 7-day ("floating") leaderboard from {@code mv_leaderboard_weekly}.
      * The non-floating (previous full Monday-Sunday week) variant is not backed by this view
      * and continues to be computed live in {@code LeaderboardController#weekly}.
@@ -95,7 +85,7 @@ public class LeaderboardService {
     }
 
     /**
-     * Shared assembly step for the four materialized-view-backed leaderboards: overlays each
+     * Shared assembly step for the three materialized-view-backed leaderboards: overlays each
      * row's current streak (computed live from {@code findCurrentStreaks}) onto the
      * pre-aggregated MV columns. Row order (total points descending) comes from the MV query.
      */

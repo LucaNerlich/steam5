@@ -154,27 +154,6 @@ class LeaderboardServiceTest {
     }
 
     @Test
-    void buildMonthlyLeaderboard_delegatesToMonthlyMv() {
-        final LeaderboardMvRepository.LeaderboardMvRow row = mock(LeaderboardMvRepository.LeaderboardMvRow.class);
-        when(row.getSteamId()).thenReturn("u1");
-        when(row.getTotalPoints()).thenReturn(10L);
-        when(row.getRounds()).thenReturn(2L);
-        when(row.getHits()).thenReturn(1L);
-        when(row.getFlops()).thenReturn(0L);
-        when(row.getTooHigh()).thenReturn(0L);
-        when(row.getTooLow()).thenReturn(1L);
-        when(row.getAvgPoints()).thenReturn(5.0);
-
-        when(leaderboardMvRepository.findMonthly()).thenReturn(List.of(row));
-
-        List<LeaderboardService.LeaderEntry> result = service.buildMonthlyLeaderboard(LocalDate.now());
-
-        assertEquals(1, result.size());
-        assertEquals("u1", result.get(0).steamId());
-        assertEquals(10L, result.get(0).totalPoints());
-    }
-
-    @Test
     void buildWeeklyLeaderboard_delegatesToWeeklyMv() {
         final LeaderboardMvRepository.LeaderboardMvRow row = mock(LeaderboardMvRepository.LeaderboardMvRow.class);
         when(row.getSteamId()).thenReturn("u1");

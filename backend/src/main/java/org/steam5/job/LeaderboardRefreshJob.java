@@ -69,15 +69,6 @@ public class LeaderboardRefreshJob implements Job {
                 .build();
     }
 
-    @Bean("LeaderboardRefreshJob_Monthly")
-    public JobDetail monthlyJobDetail() {
-        return JobBuilder.newJob().ofType(LeaderboardRefreshJob.class)
-                .storeDurably()
-                .withIdentity("LeaderboardRefreshJob_Monthly")
-                .usingJobData("type", LeaderboardType.MONTHLY.name())
-                .build();
-    }
-
     @Bean("LeaderboardRefreshJob_Weekly")
     public JobDetail weeklyJobDetail() {
         return JobBuilder.newJob().ofType(LeaderboardRefreshJob.class)

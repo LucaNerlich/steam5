@@ -137,18 +137,6 @@ public class QuartzConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-monthly", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshMonthlyNightly(@Qualifier("LeaderboardRefreshJob_Monthly") JobDetail job) {
-        return nightly("LeaderboardRefreshJob_Monthly_Nightly_Trigger", job, "0 42 0 * * ?");
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-monthly", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshMonthlyIntraday(@Qualifier("LeaderboardRefreshJob_Monthly") JobDetail job) {
-        return intraday("LeaderboardRefreshJob_Monthly_Intraday_Trigger", job);
-    }
-
-    @Bean
     @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-weekly", name = "enabled", havingValue = "true", matchIfMissing = false)
     public Trigger triggerLeaderboardRefreshWeeklyNightly(@Qualifier("LeaderboardRefreshJob_Weekly") JobDetail job) {
         return nightly("LeaderboardRefreshJob_Weekly_Nightly_Trigger", job, "0 44 0 * * ?");

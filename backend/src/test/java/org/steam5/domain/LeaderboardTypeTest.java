@@ -9,14 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class LeaderboardTypeTest {
 
     @Test
-    void values_containsAllSixTypesInDeclaredOrder() {
+    void values_containsAllFiveTypesInDeclaredOrder() {
         // Declared order matters: LeaderboardRefreshService derives each type's advisory-lock
         // key from ADVISORY_LOCK_BASE + type.ordinal(), so reordering this enum would silently
         // change lock keys across a deploy.
         assertArrayEquals(
                 new LeaderboardType[]{
                         LeaderboardType.ALL_TIME,
-                        LeaderboardType.MONTHLY,
                         LeaderboardType.WEEKLY,
                         LeaderboardType.SEASON,
                         LeaderboardType.HARDEST_GAMES,
@@ -32,8 +31,8 @@ class LeaderboardTypeTest {
     }
 
     @Test
-    void perfectDays_hasOrdinalFive() {
-        assertEquals(5, LeaderboardType.PERFECT_DAYS.ordinal());
+    void perfectDays_hasOrdinalFour() {
+        assertEquals(4, LeaderboardType.PERFECT_DAYS.ordinal());
     }
 
     @Test

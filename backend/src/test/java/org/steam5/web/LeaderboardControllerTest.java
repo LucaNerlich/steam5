@@ -155,29 +155,6 @@ public class LeaderboardControllerTest {
     }
 
     @Test
-    void monthly_delegatesToMvBackedServiceAndSetsHeader() {
-        LeaderboardController c = newController();
-        when(reviewGameStateService.generateDailyPicks()).thenReturn(List.of());
-
-        List<LeaderboardService.LeaderEntry> canned = List.of(
-                new LeaderboardService.LeaderEntry("u1", "User One", 10L, 2L, 1L, 0L, 0L, 1L, 5.0, 1, null, null)
-        );
-        when(leaderboardService.buildMonthlyLeaderboard(any(LocalDate.class))).thenReturn(canned);
-
-        OffsetDateTime refreshedAt = OffsetDateTime.of(2026, 7, 24, 0, 42, 0, 0, ZoneOffset.UTC);
-        when(refreshStateRepository.findById(LeaderboardType.MONTHLY))
-                .thenReturn(Optional.of(new LeaderboardRefreshState(LeaderboardType.MONTHLY, refreshedAt)));
-
-        ResponseEntity<List<LeaderboardService.LeaderEntry>> res = c.monthly();
-
-        assertEquals(200, res.getStatusCode().value());
-        assertSame(canned, res.getBody());
-        verify(leaderboardService).buildMonthlyLeaderboard(any(LocalDate.class));
-        verifyNoInteractions(guessRepository);
-        assertEquals(refreshedAt.toString(), res.getHeaders().getFirst("X-Leaderboard-Refreshed-At"));
-    }
-
-    @Test
     void season_cacheMiss_delegatesToMvBackedServiceCachesResultAndSetsHeader() {
         LeaderboardController c = newController();
         LocalDate today = LocalDate.now();

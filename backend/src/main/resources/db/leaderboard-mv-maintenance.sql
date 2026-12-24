@@ -1,5 +1,5 @@
--- Manual utility queries for the six leaderboard/hardest-games/perfect-days materialized views
--- (mv_leaderboard_all_time, mv_leaderboard_monthly, mv_leaderboard_weekly,
+-- Manual utility queries for the five leaderboard/hardest-games/perfect-days materialized views
+-- (mv_leaderboard_all_time, mv_leaderboard_weekly,
 -- mv_leaderboard_season, mv_hardest_games, mv_perfect_days — see mv-leaderboard-*.sql,
 -- mv-hardest-games.sql and mv-perfect-days.sql for their definitions).
 -- Not run automatically by anything; copy/paste the statement you need into a SQL console.
@@ -17,10 +17,10 @@
 --   DETAIL: materialized view public.mv_leaderboard_all_time depends on table public.users
 -- pg_restore has no flag to make its own generated DROP statements use CASCADE, so the MVs
 -- must be dropped manually first. Run this once, immediately before the pg_restore command:
-DROP MATERIALIZED VIEW IF EXISTS mv_leaderboard_all_time, mv_leaderboard_monthly, mv_leaderboard_weekly, mv_leaderboard_season, mv_hardest_games, mv_perfect_days CASCADE;
+DROP MATERIALIZED VIEW IF EXISTS mv_leaderboard_all_time, mv_leaderboard_weekly, mv_leaderboard_season, mv_hardest_games, mv_perfect_days CASCADE;
 
 -- After the restore completes, just restart the backend — LeaderboardMvBootstrapConfig
--- recreates all six MVs and their unique indexes, and immediately populates each with a
+-- recreates all five MVs and their unique indexes, and immediately populates each with a
 -- one-time REFRESH (recording it in leaderboard_refresh_state), with no further manual step.
 
 -- =============================================================================
@@ -28,8 +28,6 @@ DROP MATERIALIZED VIEW IF EXISTS mv_leaderboard_all_time, mv_leaderboard_monthly
 -- =============================================================================
 
 SELECT * FROM mv_leaderboard_all_time ORDER BY total_points DESC;
-
-SELECT * FROM mv_leaderboard_monthly ORDER BY total_points DESC;
 
 SELECT * FROM mv_leaderboard_weekly ORDER BY total_points DESC;
 

@@ -39,12 +39,6 @@ public interface LeaderboardMvRepository extends Repository<Guess, Long> {
     @Query(value = "SELECT steam_id AS steamId, total_points AS totalPoints, rounds, hits, flops, " +
             "too_high AS tooHigh, too_low AS tooLow, avg_points AS avgPoints, persona_name AS personaName, " +
             "avatar_full AS avatarFull, profile_url AS profileUrl " +
-            "FROM mv_leaderboard_monthly ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
-    List<LeaderboardMvRow> findMonthly();
-
-    @Query(value = "SELECT steam_id AS steamId, total_points AS totalPoints, rounds, hits, flops, " +
-            "too_high AS tooHigh, too_low AS tooLow, avg_points AS avgPoints, persona_name AS personaName, " +
-            "avatar_full AS avatarFull, profile_url AS profileUrl " +
             "FROM mv_leaderboard_weekly ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
     List<LeaderboardMvRow> findWeekly();
 

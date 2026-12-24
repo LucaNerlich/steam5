@@ -75,7 +75,7 @@ public class DomainCacheEvictor {
     }
 
     /**
-     * Drop cached leaderboard responses (all-time, monthly, weekly-floating, season). Call
+     * Drop cached leaderboard responses (all-time, weekly-floating, season). Call
      * after a leaderboard materialized view refresh, since the cached entries would otherwise
      * keep serving pre-refresh data for up to the cache's 10-minute TTL.
      */

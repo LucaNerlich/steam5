@@ -49,7 +49,6 @@ public class LeaderboardMvBootstrapConfig {
 
     private static final List<MvDefinition> MV_DEFINITIONS = List.of(
             new MvDefinition(LeaderboardType.ALL_TIME, "ux_mv_leaderboard_all_time_steam_id", "db/mv-leaderboard-all-time.sql"),
-            new MvDefinition(LeaderboardType.MONTHLY, "ux_mv_leaderboard_monthly_steam_id", "db/mv-leaderboard-monthly.sql"),
             new MvDefinition(LeaderboardType.WEEKLY, "ux_mv_leaderboard_weekly_steam_id", "db/mv-leaderboard-weekly.sql"),
             new MvDefinition(LeaderboardType.SEASON, "ux_mv_leaderboard_season_steam_id", "db/mv-leaderboard-season.sql"),
             new MvDefinition(LeaderboardType.HARDEST_GAMES, "ux_mv_hardest_games_app_id", "db/mv-hardest-games.sql"),
