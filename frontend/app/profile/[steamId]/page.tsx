@@ -12,7 +12,7 @@ import {formatAwardMetric} from "@/lib/seasons";
 import {fetchLeaderboardData} from "@/lib/leaderboard";
 import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
 import {Routes} from "../../routes";
-import type {YearRewindListResponse} from "@/lib/yearRewind";
+import {fetchRewindList} from "@/lib/yearRewind";
 
 type ProfileResponse = {
     steamId: string;
@@ -83,18 +83,7 @@ export default async function ProfilePage({params}: { params: { steamId: string 
     const awardSeasons = groupAwardsBySeason(awards);
     const spotlights = data.spotlights ?? [];
 
-    const rewindList = await (async (): Promise<YearRewindListResponse | null> => {
-        try {
-            const res = await fetch(`${backend}/api/profile/${encodeURIComponent(steamId)}/rewind`, {
-                signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-                cache: "no-store",
-            });
-            if (!res.ok) return null;
-            return await res.json() as YearRewindListResponse;
-        } catch {
-            return null;
-        }
-    })();
+    const rewindList = await fetchRewindList(steamId);
     const eligibleRewinds = (rewindList?.years ?? []).filter(y => y.eligible);
     const featuredRewind = eligibleRewinds[0] ?? null;
 

@@ -1,5 +1,33 @@
-import {describe, expect, it} from "vitest";
-import {biasCopy, dayListCount, formatRewindWindow, rewindComments} from "@/lib/yearRewind";
+import {afterEach, describe, expect, it, vi} from "vitest";
+import {biasCopy, dayListCount, fetchRewindList, formatRewindWindow, rewindComments} from "@/lib/yearRewind";
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+describe("fetchRewindList", () => {
+    it("returns null when the optional list fetch rejects or returns non-JSON", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
+        expect(await fetchRewindList("76561198000000000")).toBeNull();
+
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+            ok: true,
+            json: () => Promise.reject(new SyntaxError("bad json")),
+        }));
+        expect(await fetchRewindList("76561198000000000")).toBeNull();
+    });
+
+    it("returns the parsed list on success and null for non-2xx", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+            ok: true,
+            json: () => Promise.resolve({steamId: "76561198000000000", years: []}),
+        }));
+        expect(await fetchRewindList("76561198000000000")).toEqual({steamId: "76561198000000000", years: []});
+
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: false, status: 500}));
+        expect(await fetchRewindList("76561198000000000")).toBeNull();
+    });
+});
 
 describe("biasCopy", () => {
     it("describes high bias", () => {

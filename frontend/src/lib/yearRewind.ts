@@ -1,4 +1,5 @@
 import {formatDate} from "@/lib/format";
+import {fetchBackendJson} from "@/lib/backend";
 
 export type YearRewindListResponse = {
     steamId: string;
@@ -97,6 +98,25 @@ export type YearRewindResponse = {
         ogVariant: string;
     };
 };
+
+/**
+ * Guarded optional loader for the profile's rewind-year list. Returns null on any
+ * failure (HTTP error, timeout, parse error) so callers can render without it.
+ * Without options the fetch follows the caller route's caching (the force-dynamic rewind
+ * page stays uncached); passing {revalidate: N} tags it profile:<steamId> for ISR.
+ */
+export async function fetchRewindList(
+    steamId: string,
+    options: { revalidate?: number } = {},
+): Promise<YearRewindListResponse | null> {
+    const {data} = await fetchBackendJson<YearRewindListResponse>(
+        `/api/profile/${encodeURIComponent(steamId)}/rewind`,
+        options.revalidate === undefined
+            ? {}
+            : {revalidate: options.revalidate, tags: [`profile:${steamId}`]},
+    );
+    return data;
+}
 
 export function biasCopy(bias: string): { title: string; detail: string } {
     switch (bias) {
