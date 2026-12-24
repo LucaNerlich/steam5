@@ -111,7 +111,7 @@ main {
     width: 100%;
 }
 
-header, main {
+body > header, main {
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
 

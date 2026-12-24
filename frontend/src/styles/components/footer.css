@@ -1,11 +1,11 @@
-footer {
+body > footer {
     margin-top: 2rem;
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
     border-top: 1px solid var(--color-border);
 }
 
-footer .container {
+body > footer .container {
     display: flex;
     flex-direction: column;
     gap: 1rem;
@@ -37,7 +37,7 @@ footer .container {
     text-underline-offset: 2px;
 }
 
-footer .controls {
+body > footer .controls {
     display: flex;
     gap: 14px;
     align-items: center;
@@ -46,7 +46,7 @@ footer .controls {
     width: 100%;
 }
 
-footer .controls .font-select {
+body > footer .controls .font-select {
     max-width: 140px;
     padding: 4px 6px;
     font-size: 0.9rem;
@@ -63,8 +63,8 @@ footer .controls .font-select {
 }
 
 /* Make icon buttons larger and consistent */
-footer .controls .theme-toggle,
-footer .controls .footer__icon-link {
+body > footer .controls .theme-toggle,
+body > footer .controls .footer__icon-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -79,29 +79,29 @@ footer .controls .footer__icon-link {
     transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
 }
 
-footer .controls .theme-toggle:hover,
-footer .controls .footer__icon-link:hover {
+body > footer .controls .theme-toggle:hover,
+body > footer .controls .footer__icon-link:hover {
     filter: none;
     transform: translateY(-1px);
     border-color: var(--color-muted);
     box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
 }
 
-footer .controls .theme-toggle svg,
-footer .controls .footer__icon-link svg {
+body > footer .controls .theme-toggle svg,
+body > footer .controls .footer__icon-link svg {
     width: 20px;
     height: 20px;
     display: block;
 }
 
 @media (max-width: 640px) {
-    footer .container {
+    body > footer .container {
         flex-direction: column;
         align-items: center;
         gap: 10px;
     }
 
-    footer .controls {
+    body > footer .controls {
         justify-content: center;
     }
 
