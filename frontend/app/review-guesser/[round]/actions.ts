@@ -1,9 +1,10 @@
 'use server';
 
-import type {GuessResponse, ReviewGameState} from "@/types/review-game";
+import type {GuessResponse} from "@/types/review-game";
 import {getAuth} from '@/lib/serverAuth';
 import {allowedBackendOrigin} from '@/lib/requestOrigin';
 import {BACKEND_TIMEOUT_MS} from '@/lib/backend';
+import {loadTodayState} from '@/lib/reviewGameServer';
 
 const MAX_BUCKET_GUESS_LENGTH = 50;
 
@@ -25,18 +26,8 @@ export type GuessActionState = {
 
 /** Loads today's allowed bucket labels from the backend; null when unavailable. */
 async function loadTodayBuckets(backend: string): Promise<string[] | null> {
-    try {
-        const res = await fetch(`${backend}/api/review-game/today`, {
-            headers: {accept: 'application/json'},
-            next: {revalidate: 60, tags: ['round-today']},
-            signal: AbortSignal.timeout(3000),
-        });
-        if (!res.ok) return null;
-        const data: ReviewGameState = await res.json();
-        return Array.isArray(data.buckets) ? data.buckets : null;
-    } catch {
-        return null;
-    }
+    const data = await loadTodayState({baseUrl: backend, timeoutMs: 3000});
+    return data && Array.isArray(data.buckets) ? data.buckets : null;
 }
 
 export async function submitGuessAction(_prev: GuessActionState | undefined, formData: FormData): Promise<GuessActionState> {
