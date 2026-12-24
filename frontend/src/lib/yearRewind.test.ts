@@ -17,6 +17,20 @@ describe("fetchRewindList", () => {
         expect(await fetchRewindList("76561198000000000")).toBeNull();
     });
 
+    it("uses revalidate instead of no-store when revalidate is requested", async () => {
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            json: () => Promise.resolve({steamId: "76561198000000000", years: []}),
+        });
+        vi.stubGlobal("fetch", fetchMock);
+
+        await fetchRewindList("76561198000000000", {revalidate: 300});
+
+        const init = fetchMock.mock.calls[0][1];
+        expect(init.cache).toBeUndefined();
+        expect(init.next).toEqual({revalidate: 300, tags: ["profile:76561198000000000"]});
+    });
+
     it("returns the parsed list on success and null for non-2xx", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
             ok: true,
