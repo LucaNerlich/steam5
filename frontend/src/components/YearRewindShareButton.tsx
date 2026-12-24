@@ -24,21 +24,23 @@ export default function YearRewindShareButton({
         const url = typeof window !== "undefined"
             ? new URL(path, window.location.origin).toString()
             : path;
-        try {
-            if (navigator.share) {
+        if (typeof navigator.share === "function") {
+            try {
                 await navigator.share({title: "Your Year in Steam5", url});
                 return;
-            }
-            await navigator.clipboard.writeText(url);
-            setCopyState("copied");
-        } catch {
-            try {
-                await navigator.clipboard.writeText(url);
-                setCopyState("copied");
-            } catch {
-                setCopyState("failed");
+            } catch (e) {
+                if ((e as DOMException | undefined)?.name === "AbortError") return;
+                // Share failed for a non-cancel reason: fall through to clipboard once.
             }
         }
+        let next: "copied" | "failed";
+        try {
+            await navigator.clipboard.writeText(url);
+            next = "copied";
+        } catch {
+            next = "failed";
+        }
+        setCopyState(next);
         if (resetTimer.current != null) window.clearTimeout(resetTimer.current);
         resetTimer.current = window.setTimeout(() => setCopyState("idle"), 2000);
     }
