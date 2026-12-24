@@ -46,6 +46,29 @@ describe('performance charts expose their values', () => {
         expect(html).toContain('aria-label="Outcome mix: Hit 2 (50%), Too High 1 (25%), Too Low 1 (25%)"');
     });
 
+    it('OutcomeMixBar shows No data instead of a fabricated 0% for an empty window', () => {
+        const html = renderToStaticMarkup(
+            <OutcomeMixBar rounds={[
+                {selectedBucket: '1-100', actualBucket: '1-100', date: STALE},
+            ]} todayUtc={TODAY}/>,
+        );
+
+        expect(html).toContain('No data');
+        expect(html).not.toContain('Hit 0 (0%)');
+        expect(html).not.toContain('role="img"');
+    });
+
+    it('OutcomeMixBar shows No data for rounds with unparseable labels', () => {
+        const html = renderToStaticMarkup(
+            <OutcomeMixBar rounds={[
+                {selectedBucket: 'n/a', actualBucket: 'n/a', date: DATED},
+            ]} todayUtc={TODAY}/>,
+        );
+
+        expect(html).toContain('No data');
+        expect(html).not.toContain('NaN');
+    });
+
     it('HitRateVsAverageCard shows the no-data branch for an empty recent window', () => {
         const html = renderToStaticMarkup(
             <HitRateVsAverageCard rounds={[

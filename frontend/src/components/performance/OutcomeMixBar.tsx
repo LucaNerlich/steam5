@@ -9,15 +9,21 @@ export default function OutcomeMixBar({rounds, todayUtc}: { rounds: Round[]; tod
     const DAYS_WINDOW = 30;
     const cutoff = cutoffDateString(DAYS_WINDOW, todayUtc);
     const last = rounds.filter(r => r.date && r.date >= cutoff);
-    const bars = (() => {
-        const {hits, tooHigh, tooLow} = outcomeCounts(last);
-        const total = Math.max(1, hits + tooHigh + tooLow);
-        return [
-            {key: 'Hit', value: hits, color: 'var(--color-success, #16a34a)', pct: hits / total},
-            {key: 'Too High', value: tooHigh, color: 'var(--color-warning, #f59e0b)', pct: tooHigh / total},
-            {key: 'Too Low', value: tooLow, color: 'var(--color-danger, #ef4444)', pct: tooLow / total},
-        ];
-    })();
+    const {hits, tooHigh, tooLow} = outcomeCounts(last);
+    const total = hits + tooHigh + tooLow;
+    if (last.length === 0 || total === 0) {
+        return (
+            <div className="perf-card">
+                <div className="perf-card__title">Outcome mix (last {DAYS_WINDOW} days)</div>
+                <p className="text-muted">No data</p>
+            </div>
+        );
+    }
+    const bars = [
+        {key: 'Hit', value: hits, color: 'var(--color-success, #16a34a)', pct: hits / total},
+        {key: 'Too High', value: tooHigh, color: 'var(--color-warning, #f59e0b)', pct: tooHigh / total},
+        {key: 'Too Low', value: tooLow, color: 'var(--color-danger, #ef4444)', pct: tooLow / total},
+    ];
 
     return (
         <div className="perf-card">
