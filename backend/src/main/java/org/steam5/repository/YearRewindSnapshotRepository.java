@@ -14,6 +14,4 @@ public interface YearRewindSnapshotRepository extends JpaRepository<YearRewindSn
     List<YearRewindSnapshot> findBySteamIdAndYearIn(String steamId, Collection<Integer> years);
 
     boolean existsBySteamIdAndYear(String steamId, int year);
-
-    List<YearRewindSnapshot> findByYear(int year);
 }
