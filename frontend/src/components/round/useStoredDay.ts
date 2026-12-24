@@ -1,7 +1,7 @@
 "use client";
 
 import {useSyncExternalStore} from "react";
-import type {StoredDay} from "@/lib/storage";
+import {storageKeyForDate, type StoredDay} from "@/lib/storage";
 
 // localStorage is an external system React cannot observe, so the stored day is
 // read through useSyncExternalStore instead of being mirrored into component
@@ -13,15 +13,12 @@ import type {StoredDay} from "@/lib/storage";
 // Cross-tab writes arrive through the native "storage" event, our own writes
 // through notifyStoredDayChanged().
 
-// Keep in sync with storageKeyForDate() in lib/storage.ts.
-const STORAGE_KEY_PREFIX = "review-guesser:";
-
 // Map-based cache keyed by gameDate so multiple dates can have stable snapshots.
 const cache = new Map<string, {raw: string | null; value: StoredDay | null}>();
 
 function readRaw(gameDate: string): string | null {
     try {
-        return window.localStorage.getItem(STORAGE_KEY_PREFIX + gameDate);
+        return window.localStorage.getItem(storageKeyForDate(gameDate));
     } catch {
         return null;
     }

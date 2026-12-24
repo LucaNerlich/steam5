@@ -9,7 +9,7 @@ export type RoundResult = {
 
 export type StoredDay = { totalRounds: number; results: Record<number, RoundResult> };
 
-function storageKeyForDate(gameDate: string): string {
+export function storageKeyForDate(gameDate: string): string {
     return `review-guesser:${gameDate}`;
 }
 
