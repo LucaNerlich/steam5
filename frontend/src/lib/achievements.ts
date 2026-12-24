@@ -120,8 +120,7 @@ export function achievementMetricText(key: string, achievement: UserAchievement)
         case 'EARLY_BIRD':
         case 'NIGHT_OWL':
             if (achievement.avgMinutes != null) {
-                try { return formatTimeOfDay(achievement.avgMinutes); }
-                catch { return `${Math.round(achievement.avgMinutes)} min`; }
+                return formatTimeOfDay(achievement.avgMinutes);
             }
             return null;
         case 'SHARPSHOOTER':
