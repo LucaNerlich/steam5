@@ -5,12 +5,7 @@ import StreaksCard from './StreaksCard';
 describe('StreaksCard', () => {
     it('renders server-computed streaks instead of the truncated visible window', () => {
         const html = renderToStaticMarkup(
-            <StreaksCard
-                rounds={[{date: '2099-01-01'}]}
-                todayUtc="2099-01-01"
-                currentStreak={450}
-                longestStreak={450}
-            />,
+            <StreaksCard currentStreak={450} longestStreak={450} />,
         );
 
         expect(html).toContain('<dd>450</dd>');
