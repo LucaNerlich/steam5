@@ -31,16 +31,16 @@ export function flattenDayRounds(days: Day[]): FlatRound[] {
 }
 
 /**
- * yyyy-mm-dd cutoff for a window that ends today, `daysWindow` days back.
+ * yyyy-mm-dd inclusive cutoff for an N-day window that ends today (`daysWindow` includes today).
  *
- * The charts filter stored round dates (UTC game dates) with this string, so it is defined once
- * here rather than copied into each card. It always anchors on the server's UTC day.
+ * The charts filter stored round dates (UTC game dates) with `date >= cutoff`, so subtract
+ * N-1 to span exactly N UTC dates. It always anchors on the server's UTC day.
  */
 export function cutoffDateString(daysWindow: number, todayUtc: string): string {
     // Anchored on the server's UTC game day, so server and client renders agree and a
     // midnight rollover cannot move the window between them.
     const cutoffDate = new Date(`${todayUtc}T00:00:00Z`);
-    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - daysWindow);
+    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (daysWindow - 1));
     return cutoffDate.toISOString().slice(0, 10);
 }
 
