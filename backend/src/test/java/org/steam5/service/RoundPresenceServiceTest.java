@@ -18,6 +18,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -264,6 +269,39 @@ class RoundPresenceServiceTest {
 
         verify(session, times(2)).sendMessage(any(TextMessage.class));
         assertEquals(1, service.scopeSize("scopeA"), "the session must stay in its scope");
+    }
+
+    @Test
+    void concurrentBroadcastsForTheSameScopeAreSerializedBeforeComputing() throws Exception {
+        final WebSocketSession session = sessionFor("scopeA", "1.1.1.1", null, null, null);
+        service.register(session);
+        final RoundPresenceService spy = spy(service);
+        final CountDownLatch firstComputing = new CountDownLatch(1);
+        final CountDownLatch releaseFirst = new CountDownLatch(1);
+        final AtomicInteger computes = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (computes.incrementAndGet() == 1) {
+                firstComputing.countDown();
+                releaseFirst.await(2, TimeUnit.SECONDS);
+            }
+            return invocation.callRealMethod();
+        }).when(spy).computeSnapshot(org.mockito.ArgumentMatchers.anyList());
+
+        final ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            final Future<?> first = pool.submit(() -> spy.broadcastSnapshot("scopeA"));
+            assertTrue(firstComputing.await(2, TimeUnit.SECONDS));
+            final Future<?> second = pool.submit(() -> spy.broadcastSnapshot("scopeA"));
+            Thread.sleep(150);
+            assertEquals(1, computes.get(), "a same-scope broadcast must wait for the in-flight one");
+            releaseFirst.countDown();
+            first.get(2, TimeUnit.SECONDS);
+            second.get(2, TimeUnit.SECONDS);
+            assertEquals(2, computes.get());
+        } finally {
+            releaseFirst.countDown();
+            pool.shutdownNow();
+        }
     }
 
     @Test
