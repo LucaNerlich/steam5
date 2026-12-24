@@ -51,4 +51,16 @@ class SteamAppReviewsRefreshJobTest {
 
         verify(cacheEvictor, never()).evictReviewGameState();
     }
+
+    @Test
+    void rotatesRowsWhoseFetchReturnsNoTotals() throws Exception {
+        when(reviewsRepository.findIdsOrderByUpdatedAtAsc(any())).thenReturn(List.of(1L, 2L));
+        when(fetcher.fetchForAppId(any(), any(Boolean.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0, Long.class) == 2L);
+
+        job.execute(context());
+
+        verify(reviewsRepository).touchUpdatedAt(org.mockito.ArgumentMatchers.eq(1L), any());
+        verify(reviewsRepository, never()).touchUpdatedAt(org.mockito.ArgumentMatchers.eq(2L), any());
+    }
 }

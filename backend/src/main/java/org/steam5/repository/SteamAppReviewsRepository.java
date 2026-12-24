@@ -2,9 +2,11 @@ package org.steam5.repository;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import org.steam5.domain.SteamAppReviews;
 
 import java.time.LocalDate;
@@ -67,6 +69,12 @@ public interface SteamAppReviewsRepository extends JpaRepository<SteamAppReviews
 
     @Query(value = "SELECT app_id FROM steam_app_reviews ORDER BY updated_at ASC", nativeQuery = true)
     List<Long> findIdsOrderByUpdatedAtAsc(Pageable pageable);
+
+    /** Moves a row to the back of the refresh queue when Steam returns no totals for it. */
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE steam_app_reviews SET updated_at = :now WHERE app_id = :appId", nativeQuery = true)
+    int touchUpdatedAt(@Param("appId") Long appId, @Param("now") OffsetDateTime now);
 
     interface ReviewThresholds {
         Integer getLowThreshold();
