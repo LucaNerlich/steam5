@@ -1,4 +1,5 @@
 import {NextResponse} from "next/server";
+import {SITE_BASE} from "@/lib/seo";
 
 const NO_STORE = {"Cache-Control": "private, no-store"} as const;
 
@@ -6,7 +7,7 @@ const NO_STORE = {"Cache-Control": "private, no-store"} as const;
  * Trusted site origin for browser CSRF checks (no trailing slash).
  */
 export function trustedSiteOrigin(): string {
-    return (process.env.NEXT_PUBLIC_DOMAIN || "https://steam5.org").replace(/\/$/, "");
+    return SITE_BASE;
 }
 
 /** Strip control chars and bound length before logging untrusted header/path values. */

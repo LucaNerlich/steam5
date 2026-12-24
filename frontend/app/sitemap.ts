@@ -1,5 +1,6 @@
 import {Routes} from './routes';
 import {MetadataRoute} from 'next';
+import {SITE_BASE} from '@/lib/seo';
 
 /**
  * Resolves the backend origin for the sitemap fetch. In production the configured
@@ -73,7 +74,7 @@ async function loadExistingArchiveDates(): Promise<Set<string>> {
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-    const baseUrl = (process.env.NEXT_PUBLIC_DOMAIN || 'https://steam5.org').replace(/\/$/, '');
+    const baseUrl = SITE_BASE;
     const existingDates = await loadExistingArchiveDates();
 
     // Routes the sitemap must not advertise, for two reasons:

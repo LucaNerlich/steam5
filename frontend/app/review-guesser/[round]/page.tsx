@@ -8,6 +8,7 @@ import ReviewGuesserRound from "@/components/ReviewGuesserRound";
 import {notFound} from "next/navigation";
 import {parseRoundIndex} from "@/lib/roundRoute";
 import {loadTodayState} from "@/lib/reviewGameServer";
+import {SITE_BASE} from "@/lib/seo";
 
 export const revalidate = 60;
 
@@ -77,7 +78,7 @@ export async function generateMetadata({params}: { params: Promise<{ round: stri
 
         const title = `Review Guesser`;
         const description = `Play today's Steam Review guessing game.`;
-        const ogUrl = new URL((process.env.NEXT_PUBLIC_DOMAIN || 'https://steam5.org').replace(/\/$/, ''));
+        const ogUrl = new URL(SITE_BASE);
         ogUrl.pathname = '/og';
         return {
             title,
@@ -112,7 +113,7 @@ export async function generateMetadata({params}: { params: Promise<{ round: stri
     }
     const title = `Review Guesser — Round ${roundIndex} of ${today.picks.length}`;
     const description = `${pick.name} — Can you guess how many Steam reviews it has?`;
-    const base = (process.env.NEXT_PUBLIC_DOMAIN || 'https://steam5.org').replace(/\/$/, '');
+    const base = SITE_BASE;
     const firstShot = pick.screenshots?.[0];
     const rawImg = firstShot?.pathFull || firstShot?.pathThumbnail || '/og';
     let imageUrl: string;
