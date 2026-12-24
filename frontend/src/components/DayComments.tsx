@@ -171,10 +171,15 @@ function CommentSubmitButton({disabled}: {disabled: boolean}): React.ReactElemen
     );
 }
 
+// Trailing pad is only needed before a word; sentence punctuation keeps its place.
+function needsSpaceAfter(after: string): boolean {
+    return after.length > 0 && !/^[\s,.;:!?)\]]/.test(after);
+}
+
 /**
  * Inserts a Steam store reference for a day's game at the textarea caret.
  */
-function insertGameReference(
+export function insertGameReference(
     textarea: HTMLTextAreaElement,
     game: CommentGameRef,
     maxLength: number,
@@ -186,7 +191,7 @@ function insertGameReference(
     const before = textarea.value.slice(0, start);
     const after = textarea.value.slice(end);
     const padBefore = before.length > 0 && !/\s$/.test(before) ? " " : "";
-    const padAfter = after.length > 0 && !/^\s/.test(after) ? " " : "";
+    const padAfter = needsSpaceAfter(after) ? " " : "";
     const insertion = `${padBefore}${snippet}${padAfter}`;
     const next = before + insertion + after;
     if (next.length > maxLength) return null;
@@ -246,7 +251,7 @@ export function insertMentionIntoBody(
     while (tokenEnd < value.length && !/[\s,.;:!?)\]]/.test(value[tokenEnd])) tokenEnd++;
     const before = value.slice(0, token.start);
     const after = value.slice(tokenEnd);
-    const padAfter = after.length > 0 && !/^\s/.test(after) ? " " : "";
+    const padAfter = needsSpaceAfter(after) ? " " : "";
     const insertion = `${snippet}${padAfter}`;
     const next = before + insertion + after;
     if (next.length > maxLength) return null;

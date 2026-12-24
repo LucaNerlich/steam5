@@ -19,7 +19,7 @@ vi.mock('next/link', () => ({
     ),
 }));
 
-import {CommentBodyText, GameLinkPicker, MentionMenu, insertMentionIntoBody, insertMentionReference, isDayComplete, shouldResetComposer} from './DayComments';
+import {CommentBodyText, GameLinkPicker, MentionMenu, insertGameReference, insertMentionIntoBody, insertMentionReference, isDayComplete, shouldResetComposer} from './DayComments';
 
 function render(body: string): string {
     return renderToStaticMarkup(<CommentBodyText body={body}/>);
@@ -134,17 +134,44 @@ describe('insertMentionIntoBody', () => {
         });
     });
 
-    it('inserts a separating space when the following character is not whitespace', () => {
-        const result = insertMentionIntoBody('hi @al, see', 6, snippet, 1000);
-
-        expect(result).toEqual({
-            value: `hi ${snippet} , see`,
-            caret: `hi ${snippet} `.length,
+    it('keeps trailing punctuation attached and still separates a following word', () => {
+        const beforeComma = insertMentionIntoBody('hi @al, see', 6, snippet, 1000);
+        expect(beforeComma).toEqual({
+            value: `hi ${snippet}, see`,
+            caret: `hi ${snippet}`.length,
         });
+
+        const beforeWord = insertMentionIntoBody('hi @al and more', 6, snippet, 1000);
+        expect(beforeWord?.value).toBe(`hi ${snippet} and more`);
     });
 
     it('refuses an insertion that would exceed the body limit', () => {
         expect(insertMentionIntoBody('hi @al', 6, snippet, 3)).toBeNull();
+    });
+});
+
+describe('insertGameReference', () => {
+    const game = {appId: 730, name: 'Counter-Strike 2'};
+    const snippet = '[Counter-Strike 2](https://store.steampowered.com/app/730)';
+
+    function stubTextarea(value: string, selectionStart: number) {
+        const focus = vi.fn();
+        const setSelectionRange = vi.fn();
+        const ta = {
+            value, selectionStart, selectionEnd: selectionStart, focus, setSelectionRange,
+        } as unknown as HTMLTextAreaElement;
+        return {ta, focus, setSelectionRange};
+    }
+
+    it('keeps trailing punctuation attached and separates a following word', () => {
+        const comma = stubTextarea('hi , see', 3);
+        insertGameReference(comma.ta, game, 1000);
+        expect(comma.ta.value).toBe(`hi ${snippet}, see`);
+        expect(comma.setSelectionRange).toHaveBeenCalledWith(`hi ${snippet}`.length, `hi ${snippet}`.length);
+
+        const word = stubTextarea('hi  there', 3);
+        insertGameReference(word.ta, game, 1000);
+        expect(word.ta.value).toBe(`hi ${snippet} there`);
     });
 });
 
