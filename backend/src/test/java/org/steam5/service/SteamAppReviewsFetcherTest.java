@@ -16,6 +16,7 @@ import org.steam5.repository.SteamAppReviewsRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -129,6 +131,27 @@ class SteamAppReviewsFetcherTest {
         verify(reviewsRepository, never()).save(any());
         verify(cacheEvictor, never()).evictReviewGameState();
         verify(ingestStateRepository, times(2)).upsert(eq("steam_app_reviews"), anyLong(), any());
+    }
+
+    @Test
+    void bulkIngestEvictsCacheWhenALaterAppAbortsTheBatch() throws Exception {
+        when(properties.getApiKey()).thenReturn("key");
+        final JobsConfig.SteamAppReviews reviewsCfg = mock(JobsConfig.SteamAppReviews.class);
+        when(jobsConfig.getSteamAppReviews()).thenReturn(reviewsCfg);
+        when(reviewsCfg.getBatchLimit()).thenReturn(10);
+        when(ingestStateRepository.findById("steam_app_reviews")).thenReturn(Optional.empty());
+
+        when(appIndexRepository.findByAppIdGreaterThan(any(), any(PageRequest.class)))
+                .thenReturn(pageOf(220L, 221L));
+        when(jsonHttpClient.getJson(anyString()))
+                .thenReturn(new ObjectMapper().readTree(
+                        "{\"response\":{\"query_summary\":{\"total_positive\":10,\"total_negative\":2}}}"))
+                .thenThrow(new IOException("boom"));
+
+        assertThrows(IOException.class, fetcher::ingest);
+
+        verify(reviewsRepository, times(1)).save(any());
+        verify(cacheEvictor).evictReviewGameState();
     }
 
     private static Page<SteamAppIndex> pageOf(Long... ids) {
