@@ -26,6 +26,10 @@ class PresenceHandshakeInterceptorTest {
     void extractParamDecodesScopeKey() {
         assertEquals("2026-07-14", PresenceHandshakeInterceptor.extractParam("scopeKey=2026-07-14&ticket=abc", "scopeKey"));
         assertEquals("abc", PresenceHandshakeInterceptor.extractParam("scopeKey=2026-07-14&ticket=abc", "ticket"));
+        assertEquals("2026-07-14:1:730",
+                PresenceHandshakeInterceptor.extractParam("scopeKey=2026-07-14%3A1%3A730&ticket=abc", "scopeKey"));
+        assertNull(PresenceHandshakeInterceptor.extractParam("scopeKey=%ZZ", "scopeKey"));
+        assertNull(PresenceHandshakeInterceptor.extractParam("scopeKey=100%", "scopeKey"));
         assertNull(PresenceHandshakeInterceptor.extractParam(null, "scopeKey"));
     }
 
