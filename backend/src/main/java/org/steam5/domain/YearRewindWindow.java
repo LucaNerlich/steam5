@@ -19,6 +19,9 @@ public record YearRewindWindow(int year, LocalDate startInclusive, LocalDate end
         if (year < MIN_YEAR) {
             throw new IllegalArgumentException("year below minimum: " + year);
         }
+        if (year > LocalDate.MAX.getYear()) {
+            throw new IllegalArgumentException("year above maximum: " + year);
+        }
         return new YearRewindWindow(
                 year,
                 LocalDate.of(year - 1, 12, 1),
