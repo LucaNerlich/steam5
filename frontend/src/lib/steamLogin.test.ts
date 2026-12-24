@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {startSteamLogin} from './steamLogin';
+import {buildSteamLoginUrl, startSteamLogin} from './steamLogin';
 
 // Node environment: the two browser globals this helper drives are stubbed. The href on
 // the location stub is what the helper "navigates" to, and the cookie stub is what it
@@ -26,6 +26,18 @@ describe('startSteamLogin', () => {
 
         expect(locationStub.href).toContain('/api/auth/steam/login?redirect=');
         expect(locationStub.href).toContain(`&state=${match![1]}`);
+    });
+
+    it('strips a trailing slash from the configured site domain', () => {
+        const previous = process.env.NEXT_PUBLIC_DOMAIN;
+        process.env.NEXT_PUBLIC_DOMAIN = 'https://steam5.org/';
+        try {
+            const redirect = new URL(buildSteamLoginUrl()).searchParams.get('redirect');
+            expect(redirect).toBe('https://steam5.org/api/auth/steam/callback');
+        } finally {
+            if (previous === undefined) delete process.env.NEXT_PUBLIC_DOMAIN;
+            else process.env.NEXT_PUBLIC_DOMAIN = previous;
+        }
     });
 
     it('mints a different state for every login attempt', () => {

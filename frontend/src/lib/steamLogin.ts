@@ -7,7 +7,7 @@ import {BACKEND_ORIGIN} from './backend';
  */
 export function buildSteamLoginUrl(): string {
     const envBase = process.env.NEXT_PUBLIC_DOMAIN;
-    const callbackBase = (typeof window !== 'undefined' && (!envBase || envBase.length === 0)) ? window.location.origin : (envBase || '');
+    const callbackBase = ((typeof window !== 'undefined' && (!envBase || envBase.length === 0)) ? window.location.origin : (envBase || '')).replace(/\/$/, '');
     const callback = `${callbackBase}/api/auth/steam/callback`;
     return `${BACKEND_ORIGIN}/api/auth/steam/login?redirect=${encodeURIComponent(callback)}`;
 }
