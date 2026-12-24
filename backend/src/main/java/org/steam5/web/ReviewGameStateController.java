@@ -652,7 +652,7 @@ public class ReviewGameStateController {
     }
 
     @GetMapping("/history/always-pick")
-    @Cacheable(value = "review-game", key = "'always-pick-hist:' + (#from != null && !#from.isBlank() ? #from : 'min') + ':' + (#to != null && !#to.isBlank() ? #to : 'max')", unless = CACHE_ONLY_2XX)
+    @Cacheable(value = "review-game", key = "'always-pick-hist:' + (#from != null && !#from.isBlank() ? #from : 'min') + ':' + (#to != null && !#to.isBlank() ? #to : 'max')", condition = "(#from == null || #from.isBlank()) && (#to == null || #to.isBlank())", unless = CACHE_ONLY_2XX)
     public ResponseEntity<HistoricalAlwaysPickResponse> alwaysPickHistory(
             @RequestParam(value = "from", required = false) String from,
             @RequestParam(value = "to", required = false) String to) {
@@ -667,13 +667,13 @@ public class ReviewGameStateController {
         } catch (java.time.format.DateTimeParseException e) {
             return ResponseEntity.badRequest().build();
         }
-        // The response is cached under the raw from/to pair, so an unbounded EXplicit span lets a
-        // caller mint one cache entry per enumerated range in the shared review-game cache.
-        // An absent-or-blank range is the all-time view (its key is the 'min'/'max' literal pair,
-        // so every blank spelling collapses onto it) and is left alone; any explicit span wider
-        // than ~10 years is refused — the check runs on the parsed dates, so a one-sided request
-        // (from-only or to-only) inherits the 1970/today default on the missing side and is bound
-        // like a fully explicit span. The UI asks for one day at a time.
+        // Only the all-time view (both from and to absent/blank) is cached; its key is the
+        // 'min'/'max' literal pair, so every blank spelling collapses onto it. Explicit ranges
+        // bypass the cache (the @Cacheable condition above), so they cannot mint unbounded keys
+        // in the shared review-game cache. A span wider than ~10 years is still refused as API
+        // validation — the check runs on parsed dates, so a one-sided request (from-only or
+        // to-only) inherits the 1970/today default on the missing side and is bound like a
+        // fully explicit span. The UI asks for one day at a time.
         final boolean allTime = (from == null || from.isBlank()) && (to == null || to.isBlank());
         if (!allTime && java.time.temporal.ChronoUnit.DAYS.between(start, end) > 3650) {
             return ResponseEntity.badRequest().build();

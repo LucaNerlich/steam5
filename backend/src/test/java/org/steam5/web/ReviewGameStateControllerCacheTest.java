@@ -317,6 +317,26 @@ public class ReviewGameStateControllerCacheTest {
     }
 
     @Test
+    void alwaysPickHistory_cachesOnlyTheAllTimeView() throws Exception {
+        final Cacheable c = ReviewGameStateController.class
+                .getMethod("alwaysPickHistory", String.class, String.class)
+                .getAnnotation(Cacheable.class);
+        final Expression cond = new SpelExpressionParser().parseExpression(c.condition());
+
+        assertTrue(evalCondition(cond, null, null), "all-time view must be cached");
+        assertTrue(evalCondition(cond, "", " "), "blank range is the all-time view");
+        assertFalse(evalCondition(cond, "2030-01-01", "2030-01-02"), "explicit ranges must not mint cache keys");
+        assertFalse(evalCondition(cond, "2030-01-01", null), "one-sided ranges must not mint cache keys");
+    }
+
+    private static boolean evalCondition(Expression expr, String from, String to) {
+        final StandardEvaluationContext ctx = new StandardEvaluationContext();
+        ctx.setVariable("from", from);
+        ctx.setVariable("to", to);
+        return Boolean.TRUE.equals(expr.getValue(ctx, Boolean.class));
+    }
+
+    @Test
     void archiveMonth_doesNotCacheEmptyMonths() throws Exception {
         final Cacheable c = ReviewGameStateController.class
                 .getMethod("archiveMonth", String.class)
