@@ -2,6 +2,49 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.0] - 2026-12-29
+
+### Added
+
+- Profile pages include the Year in Steam5 rewind with yearly statistics, season awards, and share controls
+
+### Changed
+
+- Reduced the backend, frontend, tests, and configuration by about 4,700 lines by sharing queries, job scheduling, cache and metrics helpers, page metadata, UI components, and test scaffolding while preserving features and security controls
+- Review ingestion now uses Steam's `GetAppReviews` API
+- Monitoring configuration is kept only in `monitoring/docker-compose.yml`; dashboards and alerts are edited inline there
+
+### Fixed
+
+- Year-rewind pages tolerate optional rewind lists and nullable award and spotlight fields, reject years outside Java's date range, and keep the profile page ISR
+- Archive result checks validate against the served pick, archive failures are never cached, and the archive month uses the server UTC calendar
+- Today's views and guess idempotency checks use the current picks, deferred guesses keep their round identity across the auth modal, and share and comment controls act only on pick-validated results
+- Copy feedback reports failure instead of always reporting Copied, cancelled native shares do not copy, and share results are passed even when empty
+- Leaderboard tabs expose the active tab with `aria-current`, and leaderboard views no longer keep stale data across Steam IDs
+- Concurrent presence broadcasts for a scope are serialized
+- Season countdowns survive a failed load, season end dates display in UTC, Reset Today clears only the UTC day, and archive reset controls follow the stored-day store
+- Mentions avoid padding punctuation, reaction chips have accessible names, pickers restore trigger focus, and dialogs focus Cancel after opening
+- Charts keep 30-day and 365-day windows exact, empty outcome bars show No data, and the OS theme keeps control after the first change
+- AV1 DASH is preferred when native HLS is unavailable, failed dash.js chunk loads retry, and players are released when detached
+- Steam details, reviews, blurhash, and leaderboard jobs resume or rotate their work instead of starving later rows, and failures propagate to Quartz
+- Logout revocation upserts the saved cutoff instead of merging a null-filled user, and localhost redirects stay in the dev profile only
+- Equal-width review buckets keep ordered ranges, tie-breaks for average submission time and season awards are deterministic, and season finalization clears the persistence context
+- Materialized-view refreshes no longer hit the statement timeout
+
+### Removed
+
+- Removed the unused monthly leaderboard endpoint, refresh pipeline, and materialized view
+- Removed the Signature game slide from the Year in Steam5 rewind
+- Removed unused build wiring, dead header CSS, and superseded SQL scripts
+
+### Security
+
+- Upgraded Next.js to 16.4.6 for a security advisory
+- Refused wildcard CORS origins while credentials are allowed
+- Validated image URLs in the Steam about-HTML sanitizer and sanitized comment IDs in missing-auth logs
+- Rejected reaction proxy bodies before the origin and auth gate, enforced pinned-socket connect timeouts, and rebuilt HTTPS URIs from raw components
+- URL-decoded WebSocket handshake query values before validation
+
 ## [2.1.1] - 2026-11-27
 
 ### Changed
