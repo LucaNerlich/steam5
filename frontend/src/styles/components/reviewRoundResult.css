@@ -212,10 +212,7 @@ dialog.review-round__result {
         gap: 0.3rem;
     }
 
-    .result-comparison__arrow {
-        display: none;
-    }
-
+    .result-comparison__arrow,
     .result-comparison__label {
         display: none;
     }
@@ -240,15 +237,12 @@ dialog.review-round__result {
 
     .result-footer {
         flex-wrap: nowrap;
-        align-items: center;
-        justify-content: space-between;
         gap: 0.45rem;
         padding: 0.32rem 0.72rem;
     }
 
     .result-detail {
         flex: 1 1 auto;
-        min-width: 0;
         text-align: left;
         font-size: 0.86rem;
         line-height: 1.2;

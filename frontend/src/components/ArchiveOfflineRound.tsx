@@ -1,7 +1,7 @@
 "use client";
 
 import React, {useState} from "react";
-import useStoredDay, {notifyStoredDayChanged} from "@/components/round/useStoredDay";
+import useStoredDay from "@/components/round/useStoredDay";
 import Link from "next/link";
 import RoundResultDialog from "@/components/RoundResultDialog";
 import RoundResultActions from "@/components/RoundResultActions";
@@ -81,11 +81,7 @@ export default function ArchiveOfflineRound(props: Readonly<Props>): React.React
             // Storage unavailable (private mode, quota): the stored day cannot drive the UI,
             // so keep the guess for this session instead of silently ignoring the click.
             setUnsavedLabel(label);
-            return;
         }
-        // The shared store backs the reset controls on this page; without this notification they
-        // still showed "no progress" until a reload or navigation.
-        notifyStoredDayChanged();
     };
 
     return (

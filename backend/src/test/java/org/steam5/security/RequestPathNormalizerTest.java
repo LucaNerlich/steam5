@@ -2,8 +2,13 @@ package org.steam5.security;
 
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,41 +17,24 @@ import static org.mockito.Mockito.mock;
 
 class RequestPathNormalizerTest {
 
-    @Test
-    void stripsSemicolonPathParametersPerSegment() {
-        final MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/profile;/76561198000000000");
-        req.setRequestURI("/api/profile;/76561198000000000");
-        assertEquals("/api/profile/76561198000000000", RequestPathNormalizer.normalizedPath(req));
+    @ParameterizedTest
+    @MethodSource("normalizationCases")
+    void normalizesPath(String uri, String contextPath, String expected) {
+        final MockHttpServletRequest req = new MockHttpServletRequest("GET", uri);
+        if (!contextPath.isEmpty()) {
+            req.setContextPath(contextPath);
+        }
+        req.setRequestURI(uri);
+        assertEquals(expected, RequestPathNormalizer.normalizedPath(req));
     }
 
-    @Test
-    void stripsContextPath() {
-        final MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/profile/1");
-        req.setContextPath("/steam5");
-        req.setRequestURI("/steam5/api/profile/1");
-        assertEquals("/api/profile/1", RequestPathNormalizer.normalizedPath(req));
-    }
-
-    @Test
-    void decodesPercentEncodedSegments() {
-        final MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/users/%73earch");
-        req.setRequestURI("/api/users/%73earch");
-        assertEquals("/api/users/search", RequestPathNormalizer.normalizedPath(req));
-    }
-
-    @Test
-    void decodesBeforeStrippingAnEncodedContextPath() {
-        final MockHttpServletRequest req = new MockHttpServletRequest("GET", "/steam5/api/users/search");
-        req.setContextPath("/steam5");
-        req.setRequestURI("/steam%35/api/users/search");
-        assertEquals("/api/users/search", RequestPathNormalizer.normalizedPath(req));
-    }
-
-    @Test
-    void malformedEscapesDoNotThrow() {
-        final MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/users/%zz");
-        req.setRequestURI("/api/users/%zz");
-        assertEquals("/api/users/%zz", RequestPathNormalizer.normalizedPath(req));
+    private static Stream<Arguments> normalizationCases() {
+        return Stream.of(
+                Arguments.of("/api/profile;/76561198000000000", "", "/api/profile/76561198000000000"),
+                Arguments.of("/steam5/api/profile/1", "/steam5", "/api/profile/1"),
+                Arguments.of("/api/users/%73earch", "", "/api/users/search"),
+                Arguments.of("/steam%35/api/users/search", "/steam5", "/api/users/search"),
+                Arguments.of("/api/users/%zz", "", "/api/users/%zz"));
     }
 }
 
@@ -96,9 +84,10 @@ class PathRateLimitFilterTest {
 
     @Test
     void skipsOptionsPreflightsForEveryRule() {
-        assertTrue(filter.shouldNotFilter(req("/api/users/search", "OPTIONS")));
-        assertTrue(filter.shouldNotFilter(req("/api/profile/1", "OPTIONS")));
-        assertTrue(filter.shouldNotFilter(req("/api/auth/validate", "OPTIONS")));
+        for (final String path : new String[]{
+                "/api/users/search", "/api/profile/1", "/api/auth/validate"}) {
+            assertTrue(filter.shouldNotFilter(req(path, "OPTIONS")), path);
+        }
     }
 
     @Test

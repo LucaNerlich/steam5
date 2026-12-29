@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import ChartGrid from "./ChartGrid";
+import PerfCard from "./PerfCard";
 
 type Round = { date?: string; points: number };
 
@@ -34,17 +36,10 @@ export default function DayOfWeekChart({rounds}: { rounds: Round[] }): React.Rea
     const maxAvg = Math.max(...bars.map(b => b.avg ?? 0));
 
     return (
-        <div className="perf-card">
-            <div className="perf-card__title">Avg points by day of week</div>
+        <PerfCard title="Avg points by day of week">
             <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="perf-line" role="img" aria-label={`Average points by day of week: ${bars.map(b => `${b.label} ${b.avg === null ? "no data" : b.avg.toFixed(2)}`).join(", ")}`}>
                 {/* Y grid */}
-                {[0, 5].map(v => (
-                    <g key={v}>
-                        <line x1={PAD.left} x2={WIDTH - PAD.right} y1={yScale(v)} y2={yScale(v)}
-                              stroke="var(--color-border)" strokeOpacity="0.5" strokeWidth="1"/>
-                        <text x={PAD.left - 3} y={yScale(v) + 3} fontSize="9" fill="var(--color-muted)" textAnchor="end">{v}</text>
-                    </g>
-                ))}
+                <ChartGrid values={[0, 5]} x1={PAD.left} x2={WIDTH - PAD.right} y={yScale} labelX={PAD.left - 3} />
                 {/* Bars */}
                 {bars.map(({label, avg, count}, i) => {
                     const cx = PAD.left + i * step + step / 2;
@@ -67,6 +62,6 @@ export default function DayOfWeekChart({rounds}: { rounds: Round[] }): React.Rea
                     );
                 })}
             </svg>
-        </div>
+        </PerfCard>
     );
 }

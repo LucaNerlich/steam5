@@ -1,22 +1,18 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {NextRequest, NextResponse} from 'next/server';
-import {BACKEND_TIMEOUT_MS, bearerAuthHeaders, fetchBackendJson, forwardedForHeaderValue, proxyBackendJson} from './backend';
+import {BACKEND_TIMEOUT_MS, bearerAuthHeaders, fetchBackendJson, forwardedForHeaderValue, proxyBackendJson, type ProxyOptions} from './backend';
 
 describe('forwardedForHeaderValue', () => {
-    it('relays the client IP the trusted edge proxy set', () => {
-        expect(forwardedForHeaderValue('203.0.113.7')).toEqual({'x-forwarded-for': '203.0.113.7'});
-    });
-
-    it('relays a multi-hop chain unchanged rather than picking one entry', () => {
-        expect(forwardedForHeaderValue('203.0.113.7, 70.41.3.18')).toEqual({
+    it.each([
+        ['relays the client IP the trusted edge proxy set', '203.0.113.7', {'x-forwarded-for': '203.0.113.7'}],
+        ['relays a multi-hop chain unchanged rather than picking one entry', '203.0.113.7, 70.41.3.18', {
             'x-forwarded-for': '203.0.113.7, 70.41.3.18',
-        });
-    });
-
-    it('relays nothing when the edge did not set the header', () => {
-        expect(forwardedForHeaderValue(null)).toEqual({});
-        expect(forwardedForHeaderValue(undefined)).toEqual({});
-        expect(forwardedForHeaderValue('')).toEqual({});
+        }],
+        ['relays nothing when the edge did not set the header', null, {}],
+        ['relays nothing when the edge did not set the header', undefined, {}],
+        ['relays nothing when the edge did not set the header', '', {}],
+    ])('%s', (_name, input, expected) => {
+        expect(forwardedForHeaderValue(input)).toEqual(expected);
     });
 });
 
@@ -39,6 +35,12 @@ describe('bearerAuthHeaders', () => {
     });
 });
 
+function stubFetch(handler: (init?: RequestInit) => Promise<Response> | Response) {
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => handler(init));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+}
+
 describe('fetchBackendJson', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
@@ -46,8 +48,7 @@ describe('fetchBackendJson', () => {
     });
 
     it('bounds the upstream call and returns the parsed body', async () => {
-        const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => NextResponse.json({ok: true}));
-        vi.stubGlobal('fetch', fetchMock);
+        const fetchMock = stubFetch(() => NextResponse.json({ok: true}));
 
         const result = await fetchBackendJson<{ ok: boolean }>('/api/x', {revalidate: 60});
 
@@ -57,7 +58,7 @@ describe('fetchBackendJson', () => {
 
     it('bounds the call with BACKEND_TIMEOUT_MS', async () => {
         const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
-        vi.stubGlobal('fetch', vi.fn(async () => NextResponse.json({ok: true})));
+        stubFetch(() => NextResponse.json({ok: true}));
 
         await fetchBackendJson('/api/x');
 
@@ -66,19 +67,15 @@ describe('fetchBackendJson', () => {
 
     it('returns null data when the upstream stalls and the signal aborts', async () => {
         vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
-        vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('aborted'); }));
+        stubFetch(() => { throw new Error('aborted'); });
 
-        const result = await fetchBackendJson('/api/x');
-
-        expect(result.data).toBeNull();
+        expect((await fetchBackendJson('/api/x')).data).toBeNull();
     });
 
     it('returns null data on a non-ok response instead of throwing', async () => {
-        vi.stubGlobal('fetch', vi.fn(async () => new NextResponse('nope', {status: 503})));
+        stubFetch(() => new NextResponse('nope', {status: 503}));
 
-        const result = await fetchBackendJson('/api/x');
-
-        expect(result.data).toBeNull();
+        expect((await fetchBackendJson('/api/x')).data).toBeNull();
     });
 });
 
@@ -86,6 +83,7 @@ describe('proxyBackendJson', () => {
     const req = (xff?: string) => new NextRequest('https://steam5.org/api/x', {
         headers: xff ? {'x-forwarded-for': xff} : {},
     });
+    const proxy = (options: ProxyOptions, xff?: string) => proxyBackendJson(req(xff), options);
 
     afterEach(() => {
         vi.unstubAllGlobals();
@@ -93,14 +91,9 @@ describe('proxyBackendJson', () => {
     });
 
     it('does not put the caller IP into a shared-cached upstream call', async () => {
-        const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => NextResponse.json({ok: true}));
-        vi.stubGlobal('fetch', fetchMock);
+        const fetchMock = stubFetch(() => NextResponse.json({ok: true}));
 
-        await proxyBackendJson(req('203.0.113.7'), {
-            path: '/api/leaderboard/all',
-            revalidate: 600,
-            errorMessage: 'nope',
-        });
+        await proxy({path: '/api/leaderboard/all', revalidate: 600, errorMessage: 'nope'}, '203.0.113.7');
 
         const init = fetchMock.mock.calls[0][1] as RequestInit;
         expect(init.headers).toEqual({accept: 'application/json'});
@@ -109,10 +102,9 @@ describe('proxyBackendJson', () => {
     });
 
     it('relays the caller IP on a per-request route', async () => {
-        const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => NextResponse.json({ok: true}));
-        vi.stubGlobal('fetch', fetchMock);
+        const fetchMock = stubFetch(() => NextResponse.json({ok: true}));
 
-        await proxyBackendJson(req('203.0.113.7'), {path: '/api/users/search?q=a', errorMessage: 'nope'});
+        await proxy({path: '/api/users/search?q=a', errorMessage: 'nope'}, '203.0.113.7');
 
         const init = fetchMock.mock.calls[0][1] as RequestInit;
         expect(init.headers).toEqual({accept: 'application/json', 'x-forwarded-for': '203.0.113.7'});
@@ -121,9 +113,9 @@ describe('proxyBackendJson', () => {
 
     it('passes an upstream error through with its status and logs it once', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        vi.stubGlobal('fetch', vi.fn(async () => NextResponse.json({detail: 'boom'}, {status: 503})));
+        stubFetch(() => NextResponse.json({detail: 'boom'}, {status: 503}));
 
-        const res = await proxyBackendJson(req(), {path: '/api/x', errorMessage: 'failed'});
+        const res = await proxy({path: '/api/x', errorMessage: 'failed'});
 
         expect(res.status).toBe(503);
         await expect(res.json()).resolves.toEqual({detail: 'boom'});
@@ -132,12 +124,10 @@ describe('proxyBackendJson', () => {
 
     it('never applies the route Cache-Control to an error response', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        vi.stubGlobal('fetch', vi.fn(async () => new NextResponse('nope', {status: 500})));
+        stubFetch(() => new NextResponse('nope', {status: 500}));
 
-        const res = await proxyBackendJson(req(), {
-            path: '/api/x',
-            errorMessage: 'failed',
-            cacheControl: 'public, s-maxage=60, max-age=30',
+        const res = await proxy({
+            path: '/api/x', errorMessage: 'failed', cacheControl: 'public, s-maxage=60, max-age=30',
         });
 
         expect(res.status).toBe(500);
@@ -145,12 +135,10 @@ describe('proxyBackendJson', () => {
     });
 
     it('applies the route Cache-Control to a successful response', async () => {
-        vi.stubGlobal('fetch', vi.fn(async () => NextResponse.json({ok: true})));
+        stubFetch(() => NextResponse.json({ok: true}));
 
-        const res = await proxyBackendJson(req(), {
-            path: '/api/x',
-            errorMessage: 'failed',
-            cacheControl: 'public, s-maxage=60, max-age=30',
+        const res = await proxy({
+            path: '/api/x', errorMessage: 'failed', cacheControl: 'public, s-maxage=60, max-age=30',
         });
 
         expect(res.status).toBe(200);
@@ -166,9 +154,7 @@ describe('proxyBackendJson', () => {
         const mod = await import('./backend');
 
         const res = await mod.proxyBackendJson(req(), {
-            path: '/api/x',
-            bearerToken: 'secret',
-            errorMessage: 'blocked',
+            path: '/api/x', bearerToken: 'secret', errorMessage: 'blocked',
         });
 
         expect(res.status).toBe(503);
@@ -177,13 +163,9 @@ describe('proxyBackendJson', () => {
 
     it('marks private proxy failures no-store', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down'); }));
+        stubFetch(() => { throw new Error('down'); });
 
-        const res = await proxyBackendJson(req(), {
-            path: '/api/x',
-            privateNoStore: true,
-            errorMessage: 'failed',
-        });
+        const res = await proxy({path: '/api/x', privateNoStore: true, errorMessage: 'failed'});
 
         expect(res.status).toBe(502);
         expect(res.headers.get('cache-control')).toBe('private, no-store');
@@ -191,13 +173,9 @@ describe('proxyBackendJson', () => {
 
     it('keeps the problem+json contract when asked', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        vi.stubGlobal('fetch', vi.fn(async () => new NextResponse('nope', {status: 500})));
+        stubFetch(() => new NextResponse('nope', {status: 500}));
 
-        const res = await proxyBackendJson(req(), {
-            path: '/api/x',
-            errorMessage: 'failed',
-            problemJsonOnError: true,
-        });
+        const res = await proxy({path: '/api/x', errorMessage: 'failed', problemJsonOnError: true});
 
         expect(res.status).toBe(500);
         expect(res.headers.get('content-type')).toContain('application/problem+json');
@@ -206,11 +184,11 @@ describe('proxyBackendJson', () => {
 
     it('answers 502 when the upstream call exceeds its bound', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
-            init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-        })));
+        stubFetch(init => new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }));
 
-        const res = await proxyBackendJson(req(), {path: '/api/x', errorMessage: 'failed', timeoutMs: 5});
+        const res = await proxy({path: '/api/x', errorMessage: 'failed', timeoutMs: 5});
 
         expect(res.status).toBe(502);
         await expect(res.json()).resolves.toEqual({error: 'failed'});

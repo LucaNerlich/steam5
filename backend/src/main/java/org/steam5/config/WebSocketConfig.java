@@ -22,7 +22,6 @@ public class WebSocketConfig implements WebSocketConfigurer {
     /**
      * Registers the presence WebSocket endpoint and its handshake interceptor.
      *
-     * @param registry the registry used to configure WebSocket handlers
      */
     @Override
     public void registerWebSocketHandlers(final WebSocketHandlerRegistry registry) {

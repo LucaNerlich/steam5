@@ -9,7 +9,6 @@ import org.springframework.context.annotation.Configuration;
 import org.steam5.repository.ReviewGamePickRepository;
 import org.steam5.repository.SteamAppIndexRepository;
 import org.steam5.repository.SteamAppReviewsRepository;
-import org.steam5.repository.details.SteamAppDetailRepository;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -35,14 +34,13 @@ public class DomainMetricsConfig {
     @Bean
     public MeterBinder steam5DomainMetrics(final SteamAppIndexRepository indexRepo,
                                            final SteamAppReviewsRepository reviewsRepo,
-                                           final SteamAppDetailRepository detailRepo,
                                            final ReviewGamePickRepository pickRepo) {
         final Cache<String, Snapshot> cache = Caffeine.newBuilder()
                 .expireAfterWrite(SNAPSHOT_TTL_SECONDS, TimeUnit.SECONDS)
                 .maximumSize(1)
                 .build();
         final Supplier<Snapshot> snapshot = () -> cache.get("s",
-                k -> loadSnapshot(indexRepo, reviewsRepo, detailRepo, pickRepo));
+                k -> loadSnapshot(indexRepo, reviewsRepo, pickRepo));
 
         return registry -> {
             Gauge.builder("steam5.app.index.size", snapshot, s -> s.get().appIndexSize)
@@ -74,7 +72,6 @@ public class DomainMetricsConfig {
 
     private static Snapshot loadSnapshot(final SteamAppIndexRepository indexRepo,
                                          final SteamAppReviewsRepository reviewsRepo,
-                                         final SteamAppDetailRepository detailRepo,
                                          final ReviewGamePickRepository pickRepo) {
         final long indexCount = indexRepo.count();
         final long withReviews = indexRepo.countWithReviews();

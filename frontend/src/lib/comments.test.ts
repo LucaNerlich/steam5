@@ -48,12 +48,11 @@ describe('REACTION_TYPES / REACTION_EMOJI', () => {
 });
 
 describe('commentsUrl', () => {
-    it('builds the day-scoped proxy path', () => {
-        expect(commentsUrl('2026-07-31')).toBe('/api/review-game/comments/2026-07-31');
-    });
-
-    it('encodes special characters in the date segment', () => {
-        expect(commentsUrl('2026/07/31')).toBe('/api/review-game/comments/2026%2F07%2F31');
+    it.each([
+        ['builds the day-scoped proxy path', '2026-07-31', '/api/review-game/comments/2026-07-31'],
+        ['encodes special characters in the date segment', '2026/07/31', '/api/review-game/comments/2026%2F07%2F31'],
+    ])('%s', (_name, date, expected) => {
+        expect(commentsUrl(date)).toBe(expected);
     });
 });
 
@@ -99,31 +98,15 @@ describe('toggleReaction', () => {
         });
     });
 
-    it('throws with the API error message when available', async () => {
-        fetchMock.mockResolvedValue(mockResponse(false, {error: 'rate_limit_exceeded'}, 429));
+    it.each([
+        ['the API error message', 429, {error: 'rate_limit_exceeded'}, 'rate_limit_exceeded'],
+        ['unauthorized for 401 responses', 401, {error: 'unauthenticated'}, 'unauthorized'],
+        ['a fallback message when the error body is empty', 500, {}, 'Failed to toggle reaction'],
+        ['ApiError.message codes for non-OK responses', 400, {error: 'Bad Request', message: 'not_current_game_day'}, 'not_current_game_day'],
+    ])('throws %s', async (_name, status, body, message) => {
+        fetchMock.mockResolvedValue(mockResponse(false, body, status));
 
-        await expect(toggleReaction(42, 'HUG')).rejects.toThrow('rate_limit_exceeded');
-    });
-
-    it('throws unauthorized for 401 responses', async () => {
-        fetchMock.mockResolvedValue(mockResponse(false, {error: 'unauthenticated'}, 401));
-
-        await expect(toggleReaction(42, 'HUG')).rejects.toThrow('unauthorized');
-    });
-
-    it('throws a fallback message when the error body is empty', async () => {
-        fetchMock.mockResolvedValue(mockResponse(false, {}));
-
-        await expect(toggleReaction(42, 'HUG')).rejects.toThrow('Failed to toggle reaction');
-    });
-
-    it('maps ApiError.message codes for non-OK responses', async () => {
-        fetchMock.mockResolvedValue(mockResponse(false, {
-            error: 'Bad Request',
-            message: 'not_current_game_day',
-        }, 400));
-
-        await expect(toggleReaction(42, 'HUG')).rejects.toThrow('not_current_game_day');
+        await expect(toggleReaction(42, 'HUG')).rejects.toThrow(message);
     });
 });
 
@@ -148,23 +131,13 @@ describe('archiveComment', () => {
 });
 
 describe('commentMutationError', () => {
-    it('normalizes unauthorized responses', () => {
-        expect(commentMutationError(401, {error: 'unauthenticated'}, 'fallback').message)
-            .toBe('unauthorized');
-        expect(commentMutationError(403, {error: 'Unauthorized'}, 'fallback').message)
-            .toBe('unauthorized');
-    });
-
-    it('prefers snake_case ApiError.message codes', () => {
-        expect(commentMutationError(400, {
-            error: 'Bad Request',
-            message: 'not_current_game_day',
-        }, 'fallback').message).toBe('not_current_game_day');
-    });
-
-    it('falls back when no machine code is present', () => {
-        expect(commentMutationError(500, {}, 'Failed to archive comment').message)
-            .toBe('Failed to archive comment');
+    it.each([
+        ['normalizes unauthorized responses', 401, {error: 'unauthenticated'}, 'fallback', 'unauthorized'],
+        ['normalizes unauthorized responses', 403, {error: 'Unauthorized'}, 'fallback', 'unauthorized'],
+        ['prefers snake_case ApiError.message codes', 400, {error: 'Bad Request', message: 'not_current_game_day'}, 'fallback', 'not_current_game_day'],
+        ['falls back when no machine code is present', 500, {}, 'Failed to archive comment', 'Failed to archive comment'],
+    ])('%s', (_name, status, body, fallback, expected) => {
+        expect(commentMutationError(status, body, fallback).message).toBe(expected);
     });
 });
 

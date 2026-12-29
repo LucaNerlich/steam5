@@ -36,7 +36,7 @@ describe('fetchPerfectDays', () => {
         expect(init.next).toEqual({revalidate: 3600, tags: ['stats-perfect-days']});
     });
 
-    it('returns the parsed data alongside the refreshed-at header on success', async () => {
+    it('returns the parsed data on success', async () => {
         const data: PerfectDay[] = [{
             steamId: '76561198000000001',
             personaName: 'Alice',
@@ -45,19 +45,19 @@ describe('fetchPerfectDays', () => {
             gameDate: '2026-01-15',
             appNames: ['Half-Life', 'Portal 2'],
         }];
-        fetchMock.mockResolvedValue(mockResponse(true, data, {'X-Leaderboard-Refreshed-At': '2026-07-24T00:50:00Z'}));
+        fetchMock.mockResolvedValue(mockResponse(true, data));
 
         const result = await fetchPerfectDays();
 
-        expect(result).toEqual({data, refreshedAt: '2026-07-24T00:50:00Z'});
+        expect(result).toEqual({data});
     });
 
-    it('defaults refreshedAt to null when the header is absent', async () => {
+    it('returns an empty data list for an empty response', async () => {
         fetchMock.mockResolvedValue(mockResponse(true, []));
 
         const result = await fetchPerfectDays();
 
-        expect(result).toEqual({data: [], refreshedAt: null});
+        expect(result).toEqual({data: []});
     });
 
     it('returns null when the backend responds with a non-OK status', async () => {

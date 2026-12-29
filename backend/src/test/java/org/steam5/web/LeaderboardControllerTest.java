@@ -27,7 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -90,7 +92,7 @@ public class LeaderboardControllerTest {
                 new LeaderboardService.LeaderEntry("u1", "User One", 5L, 1L, 1L, 0L, 0L, 0L, 5.0, 1, null, null),
                 new LeaderboardService.LeaderEntry("u2", "u2", 1L, 1L, 0L, 0L, 1L, 0L, 1.0, 0, null, null)
         );
-        when(leaderboardService.buildAllTimeLeaderboard(any(LocalDate.class))).thenReturn(canned);
+        when(leaderboardService.buildLeaderboard(eq(LeaderboardType.ALL_TIME), any(LocalDate.class))).thenReturn(canned);
 
         OffsetDateTime refreshedAt = OffsetDateTime.of(2026, 7, 24, 0, 40, 0, 0, ZoneOffset.UTC);
         when(refreshStateRepository.findById(LeaderboardType.ALL_TIME))
@@ -99,7 +101,7 @@ public class LeaderboardControllerTest {
         ResponseEntity<List<LeaderboardService.LeaderEntry>> res = c.allTime();
         assertEquals(200, res.getStatusCode().value());
         assertSame(canned, res.getBody());
-        verify(leaderboardService).buildAllTimeLeaderboard(any(LocalDate.class));
+        verify(leaderboardService).buildLeaderboard(eq(LeaderboardType.ALL_TIME), any(LocalDate.class));
         verifyNoInteractions(guessRepository);
         assertEquals(refreshedAt.toString(), res.getHeaders().getFirst("X-Leaderboard-Refreshed-At"));
     }
@@ -107,7 +109,7 @@ public class LeaderboardControllerTest {
     @Test
     void allTime_noRefreshStateYet_omitsHeader() {
         LeaderboardController c = newController();
-        when(leaderboardService.buildAllTimeLeaderboard(any(LocalDate.class))).thenReturn(List.of());
+        when(leaderboardService.buildLeaderboard(eq(LeaderboardType.ALL_TIME), any(LocalDate.class))).thenReturn(List.of());
 
         ResponseEntity<List<LeaderboardService.LeaderEntry>> res = c.allTime();
 
@@ -122,7 +124,7 @@ public class LeaderboardControllerTest {
         List<LeaderboardService.LeaderEntry> canned = List.of(
                 new LeaderboardService.LeaderEntry("u1", "User One", 7L, 2L, 1L, 0L, 0L, 1L, 3.5, 1, null, null)
         );
-        when(leaderboardService.buildWeeklyLeaderboard(any(LocalDate.class))).thenReturn(canned);
+        when(leaderboardService.buildLeaderboard(eq(LeaderboardType.WEEKLY), any(LocalDate.class))).thenReturn(canned);
 
         OffsetDateTime refreshedAt = OffsetDateTime.of(2026, 7, 24, 0, 44, 0, 0, ZoneOffset.UTC);
         when(refreshStateRepository.findById(LeaderboardType.WEEKLY))
@@ -132,7 +134,7 @@ public class LeaderboardControllerTest {
 
         assertEquals(200, res.getStatusCode().value());
         assertSame(canned, res.getBody());
-        verify(leaderboardService).buildWeeklyLeaderboard(any(LocalDate.class));
+        verify(leaderboardService).buildLeaderboard(eq(LeaderboardType.WEEKLY), any(LocalDate.class));
         verifyNoInteractions(guessRepository);
         assertEquals(refreshedAt.toString(), res.getHeaders().getFirst("X-Leaderboard-Refreshed-At"));
     }
@@ -142,14 +144,14 @@ public class LeaderboardControllerTest {
         LeaderboardController c = newController();
         when(reviewGameStateService.generateDailyPicks()).thenReturn(List.of());
         when(guessRepository.findAllBetween(any(LocalDate.class), any(LocalDate.class))).thenReturn(List.of());
-        when(leaderboardService.buildLeaderboard(any(), any())).thenReturn(List.of());
+        when(leaderboardService.buildLeaderboard(anyList(), any(LocalDate.class))).thenReturn(List.of());
 
         ResponseEntity<List<LeaderboardService.LeaderEntry>> res = c.weekly(false);
 
         assertEquals(200, res.getStatusCode().value());
         verify(guessRepository).findAllBetween(any(LocalDate.class), any(LocalDate.class));
-        verify(leaderboardService).buildLeaderboard(any(), any());
-        verify(leaderboardService, never()).buildWeeklyLeaderboard(any());
+        verify(leaderboardService).buildLeaderboard(anyList(), any(LocalDate.class));
+        verify(leaderboardService, never()).buildLeaderboard(eq(LeaderboardType.WEEKLY), any());
         verifyNoInteractions(refreshStateRepository);
         assertNull(res.getHeaders().getFirst("X-Leaderboard-Refreshed-At"));
     }
@@ -172,7 +174,7 @@ public class LeaderboardControllerTest {
         List<LeaderboardService.LeaderEntry> canned = List.of(
                 new LeaderboardService.LeaderEntry("u1", "User One", 20L, 4L, 2L, 1L, 1L, 0L, 5.0, 1, null, null)
         );
-        when(leaderboardService.buildSeasonLeaderboard(any(LocalDate.class))).thenReturn(canned);
+        when(leaderboardService.buildLeaderboard(eq(LeaderboardType.SEASON), any(LocalDate.class))).thenReturn(canned);
 
         OffsetDateTime refreshedAt = OffsetDateTime.of(2026, 7, 24, 0, 46, 0, 0, ZoneOffset.UTC);
         when(refreshStateRepository.findById(LeaderboardType.SEASON))
@@ -182,7 +184,7 @@ public class LeaderboardControllerTest {
 
         assertEquals(200, res.getStatusCode().value());
         assertSame(canned, res.getBody());
-        verify(leaderboardService).buildSeasonLeaderboard(any(LocalDate.class));
+        verify(leaderboardService).buildLeaderboard(eq(LeaderboardType.SEASON), any(LocalDate.class));
         verify(cache).put(anyString(), any());
         assertEquals(refreshedAt.toString(), res.getHeaders().getFirst("X-Leaderboard-Refreshed-At"));
     }

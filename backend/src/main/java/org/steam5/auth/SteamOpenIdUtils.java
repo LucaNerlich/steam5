@@ -31,8 +31,6 @@ public final class SteamOpenIdUtils {
      * assertion callback (except {@code openid.mode}), then sets
      * {@code openid.mode=check_authentication}.
      *
-     * @param params raw query-string parameters from the Steam callback
-     * @return URL-encoded form body ready to POST to the Steam OpenID endpoint
      */
     public static String buildCheckAuthBody(final Map<String, String> params) {
         final MultiValueMap<String, String> form = new LinkedMultiValueMap<>();

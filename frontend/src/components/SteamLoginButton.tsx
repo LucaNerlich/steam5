@@ -2,7 +2,6 @@
 
 import React, {useEffect, useRef} from "react";
 import {clearDay} from "@/lib/storage";
-import {notifyStoredDayChanged} from "@/components/round/useStoredDay";
 import Image from "next/image";
 import SignInImage from "../../public/sign-in-through-steam.png"
 import {UserCheckIcon} from "@phosphor-icons/react/ssr";
@@ -14,13 +13,11 @@ import {startSteamLogin} from "@/lib/steamLogin";
 /** Clears only today's guest copy; archive days are local-only and must survive. */
 export function clearTodayGuestProgress(now: Date = new Date()): void {
     clearDay(now.toISOString().slice(0, 10));
-    notifyStoredDayChanged();
 }
 
 /**
  * Renders a Steam sign-in control or the signed-in user's profile link.
  *
- * @returns The Steam sign-in button or the user's profile link.
  */
 export default function SteamLoginButton(): React.ReactElement {
     const {isSignedIn, steamId, avatar} = useAuth();

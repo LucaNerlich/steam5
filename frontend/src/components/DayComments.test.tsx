@@ -2,8 +2,7 @@
 // GameLinkPicker restores focus from a document-level Escape handler in an effect,
 // so this file runs with a DOM (Vitest 4 removed `environmentMatchGlobs`; the
 // per-file docblock is the supported hook). The other tests here are env-agnostic.
-import type {ReactNode} from 'react';
-import {act} from 'react';
+import {act, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -21,8 +20,28 @@ vi.mock('next/link', () => ({
 
 import {CommentBodyText, GameLinkPicker, MentionMenu, insertGameReference, insertMentionIntoBody, insertMentionReference, isDayComplete, shouldResetComposer} from './DayComments';
 
+(globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
+
 function render(body: string): string {
     return renderToStaticMarkup(<CommentBodyText body={body}/>);
+}
+
+function stubTextarea(value: string, selectionStart: number) {
+    const focus = vi.fn();
+    const setSelectionRange = vi.fn();
+    const ta = {value, selectionStart, selectionEnd: selectionStart, focus, setSelectionRange} as unknown as HTMLTextAreaElement;
+    return {ta, focus, setSelectionRange};
+}
+
+async function mount(node: ReactNode) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(node));
+    return {container, cleanup: async () => {
+        await act(async () => root.unmount());
+        container.remove();
+    }};
 }
 
 describe('CommentBodyText mentions', () => {
@@ -101,67 +120,29 @@ describe('shouldResetComposer', () => {
 describe('insertMentionIntoBody', () => {
     const snippet = '[@Alice](mention:7)';
 
-    it('replaces the token that ends at the caret and moves the caret after it', () => {
-        const result = insertMentionIntoBody('hello @al', 9, snippet, 1000);
-
-        expect(result).toEqual({value: `hello ${snippet}`, caret: `hello ${snippet}`.length});
+    it.each([
+        ['replaces the token that ends at the caret and moves the caret after it', 'hello @al', 9, `hello ${snippet}`, `hello ${snippet}`.length],
+        ['consumes the rest of the token when the caret sits inside it', 'hi @ali', 5, `hi ${snippet}`, `hi ${snippet}`.length],
+        ['leaves the text that follows the token intact', 'hi @al and more', 6, `hi ${snippet} and more`, `hi ${snippet}`.length],
+        ['keeps trailing punctuation attached', 'hi @al, see', 6, `hi ${snippet}, see`, `hi ${snippet}`.length],
+    ])('%s', (_name, input, caret, value, expectedCaret) => {
+        expect(insertMentionIntoBody(input, caret, snippet, 1000)).toEqual({value, caret: expectedCaret});
     });
 
-    it('closes the menu without inserting when the caret moved left of the token', () => {
+    it.each([
         // Home/End and arrow keys move the caret without firing an input event; using the
         // menu's stored token start here duplicated the text between caret and token.
-        expect(insertMentionIntoBody('hello @al', 0, snippet, 1000)).toBeNull();
-    });
-
-    it('closes the menu without inserting when the caret moved right past the token', () => {
-        expect(insertMentionIntoBody('hi @al there', 12, snippet, 1000)).toBeNull();
-    });
-
-    it('consumes the rest of the token when the caret sits inside it', () => {
-        // Picking a suggestion after ArrowLeft left the tail of the typed name behind:
-        // "hi @ali" with the caret after "@al" became "hi [@Alice](...) li".
-        const result = insertMentionIntoBody('hi @ali', 5, snippet, 1000);
-
-        expect(result).toEqual({value: `hi ${snippet}`, caret: `hi ${snippet}`.length});
-    });
-
-    it('leaves the text that follows the token intact', () => {
-        const result = insertMentionIntoBody('hi @al and more', 6, snippet, 1000);
-
-        expect(result).toEqual({
-            value: `hi ${snippet} and more`,
-            caret: `hi ${snippet}`.length,
-        });
-    });
-
-    it('keeps trailing punctuation attached and still separates a following word', () => {
-        const beforeComma = insertMentionIntoBody('hi @al, see', 6, snippet, 1000);
-        expect(beforeComma).toEqual({
-            value: `hi ${snippet}, see`,
-            caret: `hi ${snippet}`.length,
-        });
-
-        const beforeWord = insertMentionIntoBody('hi @al and more', 6, snippet, 1000);
-        expect(beforeWord?.value).toBe(`hi ${snippet} and more`);
-    });
-
-    it('refuses an insertion that would exceed the body limit', () => {
-        expect(insertMentionIntoBody('hi @al', 6, snippet, 3)).toBeNull();
+        ['closes the menu without inserting when the caret moved left of the token', 'hello @al', 0, 1000],
+        ['closes the menu without inserting when the caret moved right past the token', 'hi @al there', 12, 1000],
+        ['refuses an insertion that would exceed the body limit', 'hi @al', 6, 3],
+    ])('%s', (_name, input, caret, limit) => {
+        expect(insertMentionIntoBody(input, caret, snippet, limit)).toBeNull();
     });
 });
 
 describe('insertGameReference', () => {
     const game = {appId: 730, name: 'Counter-Strike 2'};
     const snippet = '[Counter-Strike 2](https://store.steampowered.com/app/730)';
-
-    function stubTextarea(value: string, selectionStart: number) {
-        const focus = vi.fn();
-        const setSelectionRange = vi.fn();
-        const ta = {
-            value, selectionStart, selectionEnd: selectionStart, focus, setSelectionRange,
-        } as unknown as HTMLTextAreaElement;
-        return {ta, focus, setSelectionRange};
-    }
 
     it('keeps trailing punctuation attached and separates a following word', () => {
         const comma = stubTextarea('hi , see', 3);
@@ -182,13 +163,6 @@ describe('insertMentionReference', () => {
     // start (6) differs from both live carets used below and would fail these tests.
     const candidate = {steamId: '7', personaName: 'Alice'};
     const snippet = '[@Alice](mention:7)';
-
-    function stubTextarea(value: string, selectionStart: number) {
-        const focus = vi.fn();
-        const setSelectionRange = vi.fn();
-        const ta = {value, selectionStart, focus, setSelectionRange} as unknown as HTMLTextAreaElement;
-        return {ta, focus, setSelectionRange};
-    }
 
     it('closes the menu without inserting when the live caret is left of the token', () => {
         //selectionStart 0 is left of the '@' at index 6: a caret taken from the stale
@@ -215,29 +189,15 @@ describe('insertMentionReference', () => {
 });
 
 describe('GameLinkPicker Escape refocus', () => {
-    // React 19's act() only drives effects when the test environment is declared.
-    (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
-
     it('puts focus back on the trigger when Escape is pressed inside the open menu', async () => {
-        const container = document.createElement('div');
-        document.body.appendChild(container);
-        const root = createRoot(container);
+        const {container, cleanup} = await mount(
+            <GameLinkPicker games={[{appId: 220, name: 'Half-Life 2'}]} onPick={() => {}}/>,
+        );
         try {
-            await act(async () => {
-                root.render(
-                    <GameLinkPicker
-                        games={[{appId: 220, name: 'Half-Life 2'}]}
-                        onPick={() => {}}
-                    />,
-                );
-            });
-
             const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
             if (!trigger) throw new Error('game link trigger did not render');
 
-            await act(async () => {
-                trigger.click();
-            });
+            await act(async () => { trigger.click(); });
 
             const option = container.querySelector<HTMLButtonElement>('[role="menuitem"]');
             if (!option) throw new Error('game link menu did not open');
@@ -251,34 +211,27 @@ describe('GameLinkPicker Escape refocus', () => {
 
             expect(document.activeElement).toBe(trigger);
         } finally {
-            await act(async () => root.unmount());
-            container.remove();
+            await cleanup();
         }
     });
 });
 
 describe('MentionMenu Escape refocus', () => {
-    (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
-
     const candidate = {steamId: 'u1', personaName: 'Alice', avatar: null};
 
     it('refocuses the composer on Escape from inside, but not from outside', async () => {
         const composer = document.createElement('textarea');
         document.body.appendChild(composer);
-        const container = document.createElement('div');
-        document.body.appendChild(container);
-        const root = createRoot(container);
+        const {container, cleanup} = await mount(
+            <MentionMenu
+                id="mention-menu"
+                candidates={[candidate]}
+                onPick={() => {}}
+                onClose={() => {}}
+                focusOnClose={{current: composer}}
+            />,
+        );
         try {
-            await act(async () => root.render(
-                <MentionMenu
-                    id="mention-menu"
-                    candidates={[candidate]}
-                    onPick={() => {}}
-                    onClose={() => {}}
-                    focusOnClose={{current: composer}}
-                />,
-            ));
-
             const option = container.querySelector<HTMLButtonElement>('.comment-composer__mention-option');
             if (!option) throw new Error('mention menu did not render');
 
@@ -296,8 +249,7 @@ describe('MentionMenu Escape refocus', () => {
             });
             expect(document.activeElement).toBe(composer);
         } finally {
-            await act(async () => root.unmount());
-            container.remove();
+            await cleanup();
             composer.remove();
         }
     });

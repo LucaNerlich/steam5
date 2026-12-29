@@ -2,10 +2,11 @@ import {ImageResponse} from "next/og";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {sanitizeAvatarUrl} from "@/lib/ogAvatar";
-import {BACKEND_ORIGIN, BACKEND_TIMEOUT_MS} from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 import {profileRank} from "@/lib/ogRank";
 import {outcomeCounts, recentRounds} from "@/lib/rounds";
 import {genericCardLines} from "@/lib/seo";
+import type {ProfileResponse} from "@/lib/yearRewind";
 
 /**
  * Renders the shared social card for the site.
@@ -27,15 +28,6 @@ async function iconDataUri(): Promise<string> {
     }
     return iconDataUriCache;
 }
-
-type ProfileResponse = {
-    steamId: string;
-    personaName?: string | null;
-    avatar?: string | null;
-    profileUrl?: string | null;
-    stats: { totalPoints: number; rounds: number; hits: number; tooHigh: number; tooLow: number; avgPoints: number };
-    days: Array<{ date: string; rounds: Array<{ points: number; selectedBucket: string; actualBucket: string }> }>;
-};
 
 type Leader = { steamId: string; personaName?: string; totalPoints: number; rounds: number; hits: number; tooHigh: number; tooLow: number; avgPoints: number };
 
@@ -60,19 +52,16 @@ export async function GET(req: Request): Promise<ImageResponse> {
     const iconDataUriValue = await iconDataUri();
 
     async function fetchProfile(id: string): Promise<ProfileResponse | null> {
-        try {
-            const res = await fetch(`${BACKEND_ORIGIN}/api/profile/${encodeURIComponent(id)}`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) });
-            if (!res.ok) return null;
-            return await res.json();
-        } catch { return null; }
+        const {data} = await fetchBackendJson<ProfileResponse>(
+            `/api/profile/${encodeURIComponent(id)}`,
+            {revalidate: 300},
+        );
+        return data;
     }
 
     async function fetchLeaders(): Promise<Leader[] | null> {
-        try {
-            const res = await fetch(`${BACKEND_ORIGIN}/api/leaderboard`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) });
-            if (!res.ok) return null;
-            return await res.json();
-        } catch { return null; }
+        const {data} = await fetchBackendJson<Leader[]>("/api/leaderboard", {revalidate: 300});
+        return data;
     }
 
     // Prepare data depending on variant

@@ -38,10 +38,4 @@
     gap: 12px;
 }
 
-@media (max-width: 640px) {
-    .archive-offline-round .review-round__buttons {
-        gap: 12px;
-    }
-}
-
 

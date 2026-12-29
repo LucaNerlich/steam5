@@ -115,7 +115,7 @@ class SteamAppReviewsFetcherTest {
     @Test
     void bulkIngestClearsCacheOnlyWhenAtLeastOneAppPersisted() throws Exception {
         when(properties.getApiKey()).thenReturn("key");
-        final JobsConfig.SteamAppReviews reviewsCfg = mock(JobsConfig.SteamAppReviews.class);
+        final JobsConfig.BatchLimit reviewsCfg = mock(JobsConfig.BatchLimit.class);
         when(jobsConfig.getSteamAppReviews()).thenReturn(reviewsCfg);
         when(reviewsCfg.getBatchLimit()).thenReturn(10);
         when(ingestStateRepository.findById("steam_app_reviews")).thenReturn(Optional.empty());
@@ -136,7 +136,7 @@ class SteamAppReviewsFetcherTest {
     @Test
     void bulkIngestEvictsCacheWhenALaterAppAbortsTheBatch() throws Exception {
         when(properties.getApiKey()).thenReturn("key");
-        final JobsConfig.SteamAppReviews reviewsCfg = mock(JobsConfig.SteamAppReviews.class);
+        final JobsConfig.BatchLimit reviewsCfg = mock(JobsConfig.BatchLimit.class);
         when(jobsConfig.getSteamAppReviews()).thenReturn(reviewsCfg);
         when(reviewsCfg.getBatchLimit()).thenReturn(10);
         when(ingestStateRepository.findById("steam_app_reviews")).thenReturn(Optional.empty());

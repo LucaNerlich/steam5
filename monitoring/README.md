@@ -36,26 +36,18 @@ Layout:
 
 ```
 monitoring/
-├── docker-compose.yml          # inlined container configs (single source) + env contract
+├── docker-compose.yml          # single source: inlined configs + env contract
 ├── .env.example                # source of truth for tunable env vars
-├── prometheus/
-│   └── alert_rules.yml         # source-of-truth alert rules (mirrored inline)
-└── grafana/
-    ├── provisioning/
-    │   ├── datasources/        # Prometheus datasource (auto-provisioned)
-    │   └── dashboards/         # dashboards.yml provider (auto-provisioned)
-    └── dashboards-json/        # JSON dashboards picked up by the provider
+└── README.md
 ```
 
-Configs that live **only** in `docker-compose.yml`: the Prometheus entrypoint
-shim and the Prometheus config template — there are deliberately no on-disk
-copies to keep in sync.
-
-Configs **mirrored inline from disk**: the alert rules and the Grafana
-provisioning files/dashboards. Coolify's Git deploy mode ships only the compose
-file, so the compose is what a deployment actually runs; editing a source file
-here only reaches a deployment once the matching inlined copy is regenerated
-(see [Dashboards](#dashboards) below).
+All stack configuration (Prometheus entrypoint shim, config template, alert
+rules, Grafana provisioning and dashboards) lives **only** in
+`docker-compose.yml`. Coolify's Git deploy mode ships only the compose file, so
+the compose is what a deployment actually runs. Edit the inlined content
+directly — every literal `$` must be escaped as `$$` because docker compose
+interpolates `$VAR` / `${VAR}` in `configs: content` (dashboards use variables
+like `$cache`, alert rules use `$labels` and `$value`).
 
 ## Local development
 
@@ -122,35 +114,33 @@ tag set via `management.metrics.tags.application: steam5` in
 share one Prometheus. Infra dashboards (`infra-host`, `infra-containers`,
 `postgres`) filter by exporter-native labels (`instance`, `name`, `datname`).
 
-| File                            | UID                       | Title                          | Purpose                                                                          |
-|---------------------------------|---------------------------|--------------------------------|----------------------------------------------------------------------------------|
-| `dashboards-json/jvm.json`      | `steam5-jvm`              | Steam5 — JVM                   | Heap & non-heap usage, GC pause time/rate, threads, classes, CPU, file descriptors. |
-| `dashboards-json/http-server.json` | `steam5-http`          | Steam5 — HTTP server           | Request rate, error rate, p50/p95/p99 latency, slowest endpoints, 5xx by URI, target up. |
-| `dashboards-json/hikari.json`   | `steam5-hikari`           | Steam5 — HikariCP              | Connection pool size, active/idle/pending, wait/usage/creation time, timeouts.   |
-| `dashboards-json/caches.json`   | `steam5-caches`           | Steam5 — Caches (Caffeine)     | Per-cache hit ratio, gets/puts/evictions, size; `$cache` template variable.      |
-| `dashboards-json/quartz.json`   | `steam5-quartz`           | Steam5 — Quartz jobs           | Job execution rate by outcome, duration percentiles, per-job summary.            |
-| `dashboards-json/domain.json`   | `steam5-domain`           | Steam5 — Domain                | Daily-picks generation, Steam API health (429s, latency, wait), ingestion coverage/freshness, guess volume and accuracy. |
-| `dashboards-json/infra-host.json` | `steam5-infra-host`     | Steam5 — Infra (host)          | Host CPU, memory, load, disk space/IO, network, file descriptors (via node-exporter). |
-| `dashboards-json/infra-containers.json` | `steam5-infra-containers` | Steam5 — Infra (containers) | Per-container CPU/memory/network/fs IO, restarts, OOM events (via cAdvisor).     |
-| `dashboards-json/postgres.json` | `steam5-postgres`         | Steam5 — PostgreSQL            | Connections, transactions/sec, deadlocks, cache hit ratio, rows, DB size, longest query (via postgres-exporter). |
+| Inlined config (`docker-compose.yml`) | UID | Title | Purpose |
+|---------------------------------------|-----|-------|---------|
+| `grafana_dashboard_jvm`             | `steam5-jvm`              | Steam5 — JVM                   | Heap & non-heap usage, GC pause time/rate, threads, classes, CPU, file descriptors. |
+| `grafana_dashboard_http_server`     | `steam5-http`             | Steam5 — HTTP server           | Request rate, error rate, p50/p95/p99 latency, slowest endpoints, 5xx by URI, target up. |
+| `grafana_dashboard_hikari`          | `steam5-hikari`           | Steam5 — HikariCP              | Connection pool size, active/idle/pending, wait/usage/creation time, timeouts.   |
+| `grafana_dashboard_caches`          | `steam5-caches`           | Steam5 — Caches (Caffeine)     | Per-cache hit ratio, gets/puts/evictions, size; `$cache` template variable.      |
+| `grafana_dashboard_quartz`          | `steam5-quartz`           | Steam5 — Quartz jobs           | Job execution rate by outcome, duration percentiles, per-job summary.            |
+| `grafana_dashboard_domain`          | `steam5-domain`           | Steam5 — Domain                | Daily-picks generation, Steam API health (429s, latency, wait), ingestion coverage/freshness, guess volume and accuracy. |
+| `grafana_dashboard_infra_host`      | `steam5-infra-host`       | Steam5 — Infra (host)          | Host CPU, memory, load, disk space/IO, network, file descriptors (via node-exporter). |
+| `grafana_dashboard_infra_containers`| `steam5-infra-containers` | Steam5 — Infra (containers)    | Per-container CPU/memory/network/fs IO, restarts, OOM events (via cAdvisor).     |
+| `grafana_dashboard_postgres`        | `steam5-postgres`         | Steam5 — PostgreSQL            | Connections, transactions/sec, deadlocks, cache hit ratio, rows, DB size, longest query (via postgres-exporter). |
 
-To add a new dashboard, drop a JSON file with a unique `uid` into
-`grafana/dashboards-json/`, then mirror it into `docker-compose.yml` as a
-`grafana_dashboard_<name>` config mounted at `/etc/grafana/dashboards-json/<file>`
-— indent the JSON by six spaces under `content: |` and escape every literal `$`
-as `$$` (the dashboards use Grafana template variables like `$cache`) — and
-apply it with `docker compose up -d grafana`. A JSON that is not inlined into
-the compose never reaches a Coolify deployment.
+To add a new dashboard, add a `grafana_dashboard_<name>` config in
+`docker-compose.yml` (JSON with a unique `uid`, indented by six spaces under
+`content: |`, every literal `$` escaped as `$$`), mount it at
+`/etc/grafana/dashboards-json/<file>` in the `grafana` service's `configs:`
+list, and apply it with `docker compose up -d grafana`. There is no on-disk copy
+to keep in sync.
 
 ## Alert rules
 
-Source-of-truth: [`prometheus/alert_rules.yml`](prometheus/alert_rules.yml).
-The same content is also inlined into `docker-compose.yml` as the
-`prometheus_alert_rules` config so Coolify's Git deploy mode (which ships
-only the compose file) picks it up. **When editing rules, change both
-copies** — and in the inlined copy every literal `$` must be doubled to
-`$$` because docker compose interpolates `${VAR}` and `$VAR` in `configs:
-content`.
+Source-of-truth: the `prometheus_alert_rules` config in
+[`docker-compose.yml`](docker-compose.yml). **Edit the rules there** — and
+escape every literal `$` as `$$` because docker compose interpolates `${VAR}`
+and `$VAR` in `configs: content` (Prometheus templates use `$labels` and
+`$value`). Coolify's Git deploy mode ships only the compose file, so this is
+the only copy that reaches a deployment.
 
 Alerts surface in Prometheus' web UI at `/alerts` and `/rules`. There is no
 Alertmanager yet, so they do not route anywhere — wiring email/Slack/etc is

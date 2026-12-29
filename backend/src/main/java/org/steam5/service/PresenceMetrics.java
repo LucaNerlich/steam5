@@ -19,87 +19,49 @@ public class PresenceMetrics {
     private final Counter idleTimeouts;
     private final MeterRegistry meterRegistry;
 
-    /**
-     * Creates the presence metrics and registers them with the specified meter registry.
-     *
-     * @param meterRegistry   the registry used to register presence metrics
-     * @param presenceService the service that provides the active connection count
-     */
     public PresenceMetrics(final MeterRegistry meterRegistry, @Lazy final RoundPresenceService presenceService) {
         this.meterRegistry = meterRegistry;
-        this.handshakeRejected = Counter.builder("presence.handshake.rejected")
-                .description("Presence WebSocket handshakes rejected")
-                .tag("application", "steam5")
-                .register(meterRegistry);
-        this.broadcastFailures = Counter.builder("presence.broadcast.failures")
-                .description("Failed presence snapshot broadcasts to a session")
-                .tag("application", "steam5")
-                .register(meterRegistry);
-        this.ticketsIssued = Counter.builder("presence.ticket.issued")
-                .description("Short-lived WebSocket tickets issued")
-                .tag("application", "steam5")
-                .register(meterRegistry);
-        this.ticketsInvalid = Counter.builder("presence.ticket.invalid")
-                .description("Invalid or expired WebSocket tickets presented at handshake")
-                .tag("application", "steam5")
-                .register(meterRegistry);
-        this.idleTimeouts = Counter.builder("presence.session.idle_timeout")
-                .description("Presence sessions closed due to inactivity")
-                .tag("application", "steam5")
-                .register(meterRegistry);
+        this.handshakeRejected = counter("presence.handshake.rejected", "Presence WebSocket handshakes rejected");
+        this.broadcastFailures = counter("presence.broadcast.failures", "Failed presence snapshot broadcasts to a session");
+        this.ticketsIssued = counter("presence.ticket.issued", "Short-lived WebSocket tickets issued");
+        this.ticketsInvalid = counter("presence.ticket.invalid", "Invalid or expired WebSocket tickets presented at handshake");
+        this.idleTimeouts = counter("presence.session.idle_timeout", "Presence sessions closed due to inactivity");
 
         Gauge.builder("presence.connections.active", presenceService::activeConnectionCount)
                 .description("Active presence WebSocket connections")
-                .tag("application", "steam5")
                 .register(meterRegistry);
     }
 
-    /**
-     * Records a rejected presence WebSocket handshake.
-     */
     public void recordHandshakeRejected() {
         handshakeRejected.increment();
     }
 
-    /**
-     * Records a failed presence snapshot broadcast.
-     */
     public void recordBroadcastFailure() {
         broadcastFailures.increment();
     }
 
-    /**
-     * Records the issuance of a WebSocket ticket.
-     */
     public void recordTicketIssued() {
         ticketsIssued.increment();
     }
 
-    /**
-     * Records an invalid or expired WebSocket ticket presented during a handshake.
-     */
     public void recordTicketInvalid() {
         ticketsInvalid.increment();
     }
 
-    /**
-     * Records a presence session closed due to inactivity.
-     */
     public void recordIdleTimeout() {
         idleTimeouts.increment();
     }
 
-    /**
-     * Records a rejected presence session registration after the WebSocket handshake.
-     *
-     * @param reason the reason the registration was rejected
-     */
     public void recordRegistrationRejected(final String reason) {
-        Counter.builder("presence.registration.rejected")
-                .description("Presence session registrations rejected after handshake")
-                .tag("application", "steam5")
-                .tag("reason", reason)
-                .register(meterRegistry)
+        counter("presence.registration.rejected", "Presence session registrations rejected after handshake", "reason", reason)
                 .increment();
+    }
+
+    private Counter counter(final String name, final String description, final String... tags) {
+        final Counter.Builder builder = Counter.builder(name).description(description);
+        for (int i = 0; i < tags.length; i += 2) {
+            builder.tag(tags[i], tags[i + 1]);
+        }
+        return builder.register(meterRegistry);
     }
 }

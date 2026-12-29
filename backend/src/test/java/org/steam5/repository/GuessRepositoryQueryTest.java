@@ -26,9 +26,8 @@ class GuessRepositoryQueryTest {
     @Test
     void perfectDayRoundsComeFromTheGeneratedPicks() throws Exception {
         for (final String sql : new String[]{
-                query("findUsersByPerfectDaysDesc", int.class),
                 query("findUsersByPerfectDaysDescInRange", LocalDate.class, LocalDate.class, int.class),
-                query("countPerfectDaysForUser", String.class),
+                query("findPerfectDaysForUserInRange", String.class, LocalDate.class, LocalDate.class),
         }) {
             assertTrue(sql.contains("FROM review_game_pick"), sql);
             assertFalse(sql.contains("MAX(round_index)"), sql);
@@ -39,14 +38,9 @@ class GuessRepositoryQueryTest {
     void averageSubmissionTimeQueriesBreakTiesOnSteamId() throws Exception {
         // awardFirst takes the first row; without a unique tie-break two users with the same
         // minute-precision average could win EARLY_BIRD/NIGHT_OWL on different refreshes.
-        for (final String sql : new String[]{
-                query("findUsersByAvgSubmissionTimeAsc", int.class),
-                query("findUsersByAvgSubmissionTimeDesc", int.class),
-                query("findUsersByAvgSubmissionTimeAscInRange", LocalDate.class, LocalDate.class, int.class),
-                query("findUsersByAvgSubmissionTimeDescInRange", LocalDate.class, LocalDate.class, int.class),
-        }) {
-            assertTrue(sql.matches("(?s).*ORDER BY avgMinutes (ASC|DESC), steam_id ASC.*"), sql);
-        }
+        final String sql = query("findUsersByAvgSubmissionTimeAscInRange",
+                LocalDate.class, LocalDate.class, int.class);
+        assertTrue(sql.matches("(?s).*ORDER BY avgMinutes ASC, steam_id ASC.*"), sql);
     }
 
     @Test
@@ -57,14 +51,6 @@ class GuessRepositoryQueryTest {
             assertTrue(sql.contains("FROM review_game_pick"));
             assertFalse(sql.contains("MAX(round_index)"));
         }
-    }
-
-    @Test
-    void currentStreaksAreComputedAsTrailingRunsRatherThanEveryPlayedDay() throws Exception {
-        final String sql = query("findCurrentStreaks", java.util.List.class, LocalDate.class);
-        assertTrue(sql.contains("row_number() over (partition by steam_id order by game_date)"), sql);
-        assertTrue(sql.contains("group by steam_id, grp"), sql);
-        assertTrue(sql.contains("where end_date >= cast(:asOfDate as date) - 1"), sql);
     }
 
     @Test
@@ -94,7 +80,8 @@ class GuessRepositoryQueryTest {
 
     @Test
     void profileStatsAndHistoryAreScopedToTheRequestedUser() throws Exception {
-        final String statsSql = query("findAllTimeStatsForUser", String.class);
+        final String statsSql = query("findYearStatsForUser",
+                String.class, LocalDate.class, LocalDate.class);
         assertTrue(statsSql.contains("WHERE g.steam_id = :steamId"), statsSql);
         assertTrue(statsSql.contains("SUM(g.points)"), statsSql);
 
@@ -105,8 +92,6 @@ class GuessRepositoryQueryTest {
 
     @Test
     void dailyAveragesRequireFiveDistinctPlayers() throws Exception {
-        assertTrue(query("findDailyAvgScoresDesc").contains("HAVING COUNT(DISTINCT steam_id) >= 5"));
-        assertTrue(query("findDailyAvgScoresAsc").contains("HAVING COUNT(DISTINCT steam_id) >= 5"));
         assertTrue(query("findDailyAvgScoresInRange", LocalDate.class, LocalDate.class)
                 .contains("HAVING COUNT(DISTINCT steam_id) >= 5"));
     }

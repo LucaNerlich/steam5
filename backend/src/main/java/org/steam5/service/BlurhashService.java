@@ -35,9 +35,6 @@ public class BlurhashService {
      * string is prefixed with "data:image/png;base64," to form the complete data URL suitable for
      * embedding in HTML or CSS contexts.</p>
      *
-     * @param src The source BufferedImage to be scaled and encoded.
-     * @param w   The desired width of the output image.
-     * @param h   The desired height of the output image.
      * @return A string representing the PNG data URL, or null if an error occurs during processing.
      */
     public static String toPngDataUrl(BufferedImage src, int w, int h) {
@@ -74,8 +71,6 @@ public class BlurhashService {
      * <p>If any error occurs during these operations (e.g., issues with opening the stream, reading the image, or
      * encoding), an error message is logged, and the method returns null.</p>
      *
-     * @param url  The URL pointing to the image resource to be read and encoded.
-     * @param type The desired size type of the output, defined by {@link Type}. Determines the dimensions used for scaling.
      * @return An instance of {@link Encoded} containing a BlurHash string and a PNG data URL if successful;
      * otherwise, null if an error occurs or the image is invalid.
      * @throws IllegalArgumentException if the provided type does not have associated predefined dimensions in {@link #IMAGE_SIZES}.

@@ -27,7 +27,6 @@ public class PresenceRateLimitFilter extends OncePerRequestFilter {
     /**
      * Determines whether the request should bypass presence ticket rate limiting.
      *
-     * @param request the incoming HTTP request
      * @return {@code true} unless the request is a {@code POST} to {@code /api/ws/ticket}
      */
     @Override
@@ -39,9 +38,6 @@ public class PresenceRateLimitFilter extends OncePerRequestFilter {
     /**
      * Enforces the presence ticket rate limit for the request's client IP.
      *
-     * @param request  the incoming HTTP request
-     * @param response the HTTP response
-     * @param chain    the filter chain
      * @throws IOException      if writing the response or continuing the chain fails
      * @throws ServletException if continuing the filter chain fails
      */

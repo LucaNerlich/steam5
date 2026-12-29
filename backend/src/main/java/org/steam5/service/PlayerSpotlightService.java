@@ -800,6 +800,32 @@ public class PlayerSpotlightService {
         return entity;
     }
 
+    public static Map<String, Object> spotlightToMap(final PlayerSpotlight spotlight) {
+        return spotlightToMap(spotlight.getGameDate(), spotlight.getInsightType(), spotlight.getHeadline(),
+                spotlight.getDetail(), spotlight.getStatLabel(), spotlight.getStatValue());
+    }
+
+    public static Map<String, Object> spotlightToMap(final SpotlightHistoryEntry spotlight) {
+        return spotlightToMap(spotlight.gameDate(), spotlight.insightType(), spotlight.headline(),
+                spotlight.detail(), spotlight.statLabel(), spotlight.statValue());
+    }
+
+    private static Map<String, Object> spotlightToMap(final LocalDate gameDate,
+                                                      final PlayerSpotlightInsightType insightType,
+                                                      final String headline,
+                                                      final String detail,
+                                                      final String statLabel,
+                                                      final Double statValue) {
+        final Map<String, Object> row = new LinkedHashMap<>();
+        row.put("gameDate", gameDate.toString());
+        row.put("insightType", insightType.name());
+        row.put("headline", headline);
+        row.put("detail", detail);
+        row.put("statLabel", statLabel);
+        row.put("statValue", statValue);
+        return row;
+    }
+
     private record Candidate(String steamId, GuessRepository.AllTimeStatsRow allTime, LocalDate lastPlayed,
                              LocalDate previousPlayed, int currentStreak, long longestStreak) {
     }

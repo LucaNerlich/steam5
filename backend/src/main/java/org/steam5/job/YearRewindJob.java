@@ -1,13 +1,9 @@
 package org.steam5.job;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.DisallowConcurrentExecution;
-import org.quartz.Job;
-import org.quartz.JobBuilder;
-import org.quartz.JobDetail;
 import org.quartz.JobExecutionContext;
-import org.quartz.JobExecutionException;
-import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import org.steam5.service.YearRewindService;
 
@@ -18,30 +14,14 @@ import org.steam5.service.YearRewindService;
 @Component
 @Slf4j
 @DisallowConcurrentExecution
-public class YearRewindJob implements Job {
+@RequiredArgsConstructor
+public class YearRewindJob extends SteamJob {
 
     private final YearRewindService yearRewindService;
 
-    public YearRewindJob(final YearRewindService yearRewindService) {
-        this.yearRewindService = yearRewindService;
-    }
-
     @Override
-    public void execute(final JobExecutionContext context) throws JobExecutionException {
-        try {
-            final YearRewindService.MaterializeResult result = yearRewindService.materializeFrozenWindows();
-            log.info("YearRewindJob finished: created={}, skipped={}", result.created(), result.skipped());
-        } catch (Exception ex) {
-            log.error("Year rewind materialization failed", ex);
-            throw new JobExecutionException(ex, false);
-        }
-    }
-
-    @Bean("YearRewindJob")
-    public JobDetail jobDetail() {
-        return JobBuilder.newJob().ofType(YearRewindJob.class)
-                .storeDurably()
-                .withIdentity("YearRewindJob")
-                .build();
+    protected void executeJob(final JobExecutionContext context) {
+        final YearRewindService.MaterializeResult result = yearRewindService.materializeFrozenWindows();
+        log.info("YearRewindJob finished: created={}, skipped={}", result.created(), result.skipped());
     }
 }

@@ -1,5 +1,7 @@
 package org.steam5.service;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -21,8 +23,9 @@ import org.steam5.repository.SteamAppReviewsRepository;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.function.IntToDoubleFunction;
 import java.util.stream.IntStream;
 
 @Service
@@ -37,11 +40,11 @@ public class ReviewGameStateService {
      * Concurrent callers join the in-flight generation so they get its real result instead
      * of polling on a fixed timeout while 1s-spaced Steam calls are still running.
      */
-    private final Object generationGate = new Object();
-    private InFlight inFlight;
+    private static final Object FLIGHT_KEY = new Object();
+    private final Cache<Object, InFlight> generationFlight = Caffeine.newBuilder().maximumSize(1).build();
 
     /** The generation result waiters can join, tagged with the UTC day it produces. */
-    private record InFlight(LocalDate day, CompletableFuture<List<ReviewGamePick>> result) {
+    private record InFlight(LocalDate day, FutureTask<List<ReviewGamePick>> result) {
     }
 
     // Owned here, not by the Quartz job: /today and /weekly also generate picks,
@@ -91,71 +94,22 @@ public class ReviewGameStateService {
         // The advisory lock is taken only after Steam selection, so serialize the whole
         // generation in this JVM; concurrent callers join the in-flight generation so they
         // get its actual result instead of polling on a fixed timeout.
-        final InFlight flight;
-        final boolean leader;
-        synchronized (generationGate) {
-            if (inFlight == null) {
-                inFlight = new InFlight(today, new CompletableFuture<>());
-                leader = true;
-            } else {
-                leader = false;
-            }
-            flight = inFlight;
+        final InFlight candidate = new InFlight(today, new FutureTask<>(() -> generateTodayPicks(today)));
+        final InFlight flight = generationFlight.get(FLIGHT_KEY, ignored -> candidate);
+        final boolean leader = flight == candidate;
+        if (leader) {
+            flight.result().run();
         }
-        if (!leader) {
+        try {
+            final List<ReviewGamePick> concurrent = flight.result().get();
             if (!flight.day().equals(today)) {
                 // A generation for a previous UTC day is still running; wait for it so
                 // generation stays serialized, then retry today instead of returning yesterday's picks.
-                if (!awaitFlightFinished(flight.result())) {
-                    try {
-                        return waitForPicks(today);
-                    } finally {
-                        Thread.currentThread().interrupt();
-                    }
-                }
                 return generateDailyPicks();
             }
-            return awaitGeneration(flight.result(), today);
-        }
-        try {
-            final List<ReviewGamePick> result = generateTodayPicks(today);
-            flight.result().complete(result);
-            return result;
-        } catch (RuntimeException e) {
-            flight.result().completeExceptionally(e);
-            throw e;
-        } catch (Error e) {
-            // Complete on Error too, or waiters already blocked in get() would never wake up.
-            flight.result().completeExceptionally(e);
-            throw e;
-        } finally {
-            synchronized (generationGate) {
-                if (inFlight == flight) {
-                    inFlight = null;
-                }
+            if (!leader) {
+                recordPicksAvailable(concurrent);
             }
-        }
-    }
-
-    /** Waits for another day's in-flight generation to finish; false when interrupted. */
-    private boolean awaitFlightFinished(final CompletableFuture<List<ReviewGamePick>> flight) {
-        try {
-            flight.get();
-            return true;
-        } catch (InterruptedException e) {
-            return false;
-        } catch (ExecutionException ignored) {
-            // The leader's failure is reported to that day's callers; we just retry our own day.
-            return true;
-        }
-    }
-
-    /** Waits for the in-JVM leader's generation; falls back to polling once interrupted. */
-    private List<ReviewGamePick> awaitGeneration(final CompletableFuture<List<ReviewGamePick>> flight,
-                                                 final LocalDate today) {
-        try {
-            final List<ReviewGamePick> concurrent = flight.get();
-            recordPicksAvailable(concurrent);
             return concurrent;
         } catch (InterruptedException e) {
             // Poll with the interrupt flag cleared, then restore it so the caller still sees it.
@@ -165,10 +119,18 @@ public class ReviewGameStateService {
                 Thread.currentThread().interrupt();
             }
         } catch (ExecutionException e) {
+            if (!flight.day().equals(today)) {
+                // The leader's failure belongs to that day's callers; we just retry our own day.
+                return generateDailyPicks();
+            }
             final Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtime) throw runtime;
             if (cause instanceof Error error) throw error;
             throw new IllegalStateException("Pick generation failed", cause);
+        } finally {
+            if (leader) {
+                generationFlight.invalidate(FLIGHT_KEY);
+            }
         }
     }
 
@@ -262,52 +224,41 @@ public class ReviewGameStateService {
         private List<ReviewGamePick> selectPicks(LocalDate today, LocalDate excludeSince) {
             final List<ReviewGamePick> picks = new ArrayList<>(5);
             final Set<Long> chosenIds = new HashSet<>();
-
-            // Build and validate buckets from configured boundaries
             final List<int[]> bucketRanges = buildBucketRanges();
-
-            // Decide on strategy for today (seeded for reproducibility)
             final BUCKET_STRATEGY strategy = chooseStrategyForDate(today);
             log.info("Bucket strategy for {}: {}", today, strategy);
-
             final List<Integer> bucketOrder = planBucketSelection(strategy, bucketRanges.size(), bucketRanges.size(), today);
-
-            // For logging, prepare labels for each bucket
             final List<String> labels = getBucketLabels();
 
-            // Pick apps according to planned buckets, with fallback to ANY while preserving uniqueness
-            int round = 1;
-            for (Integer bucketIndex : bucketOrder) {
+            for (int round = 1; round <= bucketOrder.size(); round++) {
+                final int bucketIndex = bucketOrder.get(round - 1);
                 final int[] range = bucketRanges.get(bucketIndex);
-                boolean added = false;
-                final List<Long> candidates =
-                        reviewsRepository.findRandomAppIds(excludeSince, range[0], range[1], PageRequest.of(0, 8));
-
-                for (Long id : candidates) {
-                    if (!chosenIds.contains(id) && validateAppOrExclude(id)) {
-                        chosenIds.add(id);
-                        picks.add(new ReviewGamePick(null, today, id, OffsetDateTime.now()));
-                        log.info("Round {}: bucket {} (range {}-{}) -> picked appId {}", round, (labels.isEmpty() ? bucketIndex : labels.get(bucketIndex)), range[0], range[1] == Integer.MAX_VALUE ? "∞" : String.valueOf(range[1]), id);
-                        added = true;
-                        break;
-                    }
+                final String label = labels.isEmpty() ? String.valueOf(bucketIndex) : labels.get(bucketIndex);
+                final boolean added = tryAddPick(today,
+                        reviewsRepository.findRandomAppIds(excludeSince, range[0], range[1], PageRequest.of(0, 8)),
+                        chosenIds, picks);
+                if (added) {
+                    log.info("Round {}: bucket {} (range {}-{}) -> picked appId {}", round, label, range[0],
+                            range[1] == Integer.MAX_VALUE ? "∞" : String.valueOf(range[1]), picks.getLast().getAppId());
+                } else if (tryAddPick(today,
+                        reviewsRepository.findRandomAppIds(excludeSince, 1, Integer.MAX_VALUE, PageRequest.of(0, 10)),
+                        chosenIds, picks)) {
+                    log.info("Round {}: bucket {} fallback ANY -> picked appId {}", round, label, picks.getLast().getAppId());
                 }
-
-                if (!added) {
-                    // fallback ANY
-                    final List<Long> anyIds = reviewsRepository.findRandomAppIds(excludeSince, 1, Integer.MAX_VALUE, PageRequest.of(0, 10));
-                    for (Long id : anyIds) {
-                        if (!chosenIds.contains(id) && validateAppOrExclude(id)) {
-                            chosenIds.add(id);
-                            picks.add(new ReviewGamePick(null, today, id, OffsetDateTime.now()));
-                            log.info("Round {}: bucket {} fallback ANY -> picked appId {}", round, (labels.isEmpty() ? bucketIndex : labels.get(bucketIndex)), id);
-                            break;
-                        }
-                    }
-                }
-                round++;
             }
             return picks;
+        }
+
+        private boolean tryAddPick(final LocalDate today, final List<Long> candidates,
+                                   final Set<Long> chosenIds, final List<ReviewGamePick> picks) {
+            for (final Long id : candidates) {
+                if (!chosenIds.contains(id) && validateAppOrExclude(id)) {
+                    chosenIds.add(id);
+                    picks.add(new ReviewGamePick(null, today, id, OffsetDateTime.now()));
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
@@ -430,6 +381,10 @@ public class ReviewGameStateService {
         private final ApplicationEventPublisher eventPublisher;
         private final PlatformTransactionManager transactionManager;
 
+        private static String bucketLabel(final int prevBound, final int upperBound) {
+            return (prevBound == MIN_BUCKET_BOUND ? "1" : String.valueOf(prevBound + MIN_BUCKET_BOUND)) + "-" + upperBound;
+        }
+
         public List<String> getBucketLabels() {
             final List<Integer> bounds = config.getBucketBoundaries();
             if (bounds == null || bounds.isEmpty()) return List.of();
@@ -437,7 +392,7 @@ public class ReviewGameStateService {
             final ArrayList<String> labels = new ArrayList<>(bounds.size() + MIN_BUCKET_BOUND);
             int prev = MIN_BUCKET_BOUND;
             for (Integer b : bounds) {
-                labels.add((prev == MIN_BUCKET_BOUND ? "1-" + b : (prev + MIN_BUCKET_BOUND) + "-" + b));
+                labels.add(bucketLabel(prev, b));
                 prev = b;
             }
             labels.add(bounds.getLast() + "+");
@@ -461,7 +416,7 @@ public class ReviewGameStateService {
             int prev = MIN_BUCKET_BOUND;
             for (int b : bounds) {
                 if (totalReviews <= b) {
-                    return (prev == MIN_BUCKET_BOUND ? "1-" + b : (prev + MIN_BUCKET_BOUND) + "-" + b);
+                    return bucketLabel(prev, b);
                 }
                 prev = b;
             }
@@ -548,53 +503,53 @@ public class ReviewGameStateService {
                 case EQUAL -> {
                     for (int i = 0; i < bucketCount && plan.size() < rounds; i++) plan.add(i);
                     // If more rounds than buckets (unlikely), fill uniformly
-                    while (plan.size() < rounds) plan.add(rng.nextInt(bucketCount));
+                    fillRemaining(plan, bucketCount, rounds, rng);
                 }
-                case RANDOM -> {
-                    for (int i = 0; i < rounds; i++) plan.add(rng.nextInt(bucketCount));
-                }
-                case LEAN_HIGH -> {
-                    final double[] w = new double[bucketCount];
-                    for (int i = 0; i < bucketCount; i++) w[i] = i + 1.0; // higher index = higher weight
-                    for (int i = 0; i < rounds; i++) plan.add(sampleIndex(w, rng));
-                }
-                case LEAN_LOW -> {
-                    final double[] w = new double[bucketCount];
-                    for (int i = 0; i < bucketCount; i++) w[i] = (bucketCount - i);
-                    for (int i = 0; i < rounds; i++) plan.add(sampleIndex(w, rng));
-                }
+                case RANDOM -> fillRemaining(plan, bucketCount, rounds, rng);
+                case LEAN_HIGH -> addWeighted(plan, bucketCount, rounds, rng, i -> i + 1.0); // higher index = higher weight
+                case LEAN_LOW -> addWeighted(plan, bucketCount, rounds, rng, i -> bucketCount - i);
                 case LEAN_CENTER -> {
                     final int c = bucketCount / 2; // single center due to odd count enforcement
                     final double sigma = Math.max(1.0, bucketCount / 5.0); // tighter focus on center
-                    final double[] w = new double[bucketCount];
-                    for (int i = 0; i < bucketCount; i++) {
+                    addWeighted(plan, bucketCount, rounds, rng, i -> {
                         final double d = i - c;
-                        w[i] = Math.exp(-(d * d) / (2 * sigma * sigma));
-                    }
-                    for (int i = 0; i < rounds; i++) plan.add(sampleIndex(w, rng));
+                        return Math.exp(-(d * d) / (2 * sigma * sigma));
+                    });
                 }
                 case HIGH -> {
                     final int k = Math.min(2, rounds);
                     for (int i = 0; i < k; i++)
                         plan.add(bucketCount - 1 - rng.nextInt(Math.min(2, bucketCount))); // top two
-                    while (plan.size() < rounds) plan.add(rng.nextInt(bucketCount));
+                    fillRemaining(plan, bucketCount, rounds, rng);
                 }
                 case LOW -> {
                     final int k = Math.min(2, rounds);
                     for (int i = 0; i < k; i++) plan.add(rng.nextInt(Math.min(2, bucketCount))); // bottom two
-                    while (plan.size() < rounds) plan.add(rng.nextInt(bucketCount));
+                    fillRemaining(plan, bucketCount, rounds, rng);
                 }
                 case CENTER -> {
                     final int c = bucketCount / 2; // single center due to odd count enforcement
                     final int k = Math.min(2, rounds);
                     for (int i = 0; i < k; i++) plan.add(c);
-                    while (plan.size() < rounds) plan.add(rng.nextInt(bucketCount));
+                    fillRemaining(plan, bucketCount, rounds, rng);
                 }
             }
 
             // If we exactly have one per bucket for EQUAL, shuffle to avoid deterministic ordering
             if (strategy == BUCKET_STRATEGY.EQUAL && rounds >= bucketCount) Collections.shuffle(plan, rng);
             return plan;
+        }
+
+        private static void fillRemaining(final List<Integer> plan, final int bucketCount,
+                                          final int rounds, final Random rng) {
+            while (plan.size() < rounds) plan.add(rng.nextInt(bucketCount));
+        }
+
+        private void addWeighted(final List<Integer> plan, final int bucketCount, final int rounds,
+                                 final Random rng, final IntToDoubleFunction weight) {
+            final double[] weights = new double[bucketCount];
+            for (int i = 0; i < bucketCount; i++) weights[i] = weight.applyAsDouble(i);
+            for (int i = 0; i < rounds; i++) plan.add(sampleIndex(weights, rng));
         }
     }
 

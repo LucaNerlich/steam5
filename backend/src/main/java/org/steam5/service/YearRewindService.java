@@ -104,15 +104,11 @@ public class YearRewindService {
         final Optional<YearRewindSnapshot> snap = snapshotRepository.findBySteamIdAndYear(steamId, year);
         if (snap.isEmpty()) {
             // Frozen window, but the job has not stored a snapshot (ineligible or still pending).
-            final Map<String, Object> pending = basePayload(user, window);
+            final Map<String, Object> pending = basePayload(user, year);
             pending.put("available", true);
             pending.put("reason", "not_ready");
             pending.put("range", canonicalRange(window));
-            pending.put("eligibility", Map.of(
-                    "rounds", 0,
-                    "minRounds", YearRewindWindow.MIN_ROUNDS,
-                    "eligible", false
-            ));
+            pending.put("eligibility", eligibility(0, false));
             pending.put("awards", List.of());
             pending.put("spotlights", List.of());
             return Optional.of(pending);
@@ -297,13 +293,9 @@ public class YearRewindService {
         final long activeDays = stats.getActiveDays() != null ? stats.getActiveDays() : 0L;
         final long totalPoints = stats.getTotalPoints() != null ? stats.getTotalPoints() : 0L;
 
-        final Map<String, Object> out = basePayload(user, window);
+        final Map<String, Object> out = basePayload(user, window.year());
         out.put("available", true);
-        out.put("eligibility", Map.of(
-                "rounds", rounds,
-                "minRounds", YearRewindWindow.MIN_ROUNDS,
-                "eligible", true
-        ));
+        out.put("eligibility", eligibility(rounds, true));
 
         final Map<String, Object> range = canonicalRange(window);
         range.put("firstPlayed", stats.getFirstPlayed() != null ? stats.getFirstPlayed().toString() : null);
@@ -348,7 +340,7 @@ public class YearRewindService {
                     final Map<String, Object> item = new LinkedHashMap<>();
                     item.put("commentId", row.getCommentId());
                     item.put("gameDate", row.getGameDate() != null ? row.getGameDate().toString() : null);
-                    item.put("body", truncateCommentBody(row.getBody()));
+                    item.put("body", PlayerSpotlightService.truncateForSpotlight(row.getBody(), COMMENT_BODY_MAX_CHARS));
                     item.put("reactionCount", row.getReactionCount() != null ? row.getReactionCount() : 0L);
                     return item;
                 })
@@ -359,18 +351,15 @@ public class YearRewindService {
         return community;
     }
 
-    private static String truncateCommentBody(final String body) {
-        if (body == null) {
-            return "";
-        }
-        final String trimmed = body.trim().replaceAll("\\s+", " ");
-        if (trimmed.length() <= COMMENT_BODY_MAX_CHARS) {
-            return trimmed;
-        }
-        return trimmed.substring(0, COMMENT_BODY_MAX_CHARS - 1).trim() + "…";
+    private Map<String, Object> unavailable(final User user, final int year, final String reason) {
+        final Map<String, Object> out = basePayload(user, year);
+        out.put("available", false);
+        out.put("reason", reason);
+        out.put("eligibility", eligibility(0, false));
+        return out;
     }
 
-    private Map<String, Object> unavailable(final User user, final int year, final String reason) {
+    private Map<String, Object> basePayload(final User user, final int year) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("steamId", user.getSteamId());
         out.put("personaName", user.displayName());
@@ -378,13 +367,6 @@ public class YearRewindService {
         out.put("avatarBlurdata", user.displayAvatarBlurdata());
         out.put("productName", "Your Year in Steam5");
         out.put("year", year);
-        out.put("available", false);
-        out.put("reason", reason);
-        out.put("eligibility", Map.of(
-                "rounds", 0,
-                "minRounds", YearRewindWindow.MIN_ROUNDS,
-                "eligible", false
-        ));
         out.put("share", Map.of(
                 "path", "/profile/" + user.getSteamId() + "/rewind/" + year,
                 "ogVariant", "rewind"
@@ -392,19 +374,12 @@ public class YearRewindService {
         return out;
     }
 
-    private Map<String, Object> basePayload(final User user, final YearRewindWindow window) {
-        final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("steamId", user.getSteamId());
-        out.put("personaName", user.displayName());
-        out.put("avatar", user.displayAvatar());
-        out.put("avatarBlurdata", user.displayAvatarBlurdata());
-        out.put("productName", "Your Year in Steam5");
-        out.put("year", window.year());
-        out.put("share", Map.of(
-                "path", "/profile/" + user.getSteamId() + "/rewind/" + window.year(),
-                "ogVariant", "rewind"
-        ));
-        return out;
+    private static Map<String, Object> eligibility(final long rounds, final boolean eligible) {
+        return Map.of(
+                "rounds", rounds,
+                "minRounds", YearRewindWindow.MIN_ROUNDS,
+                "eligible", eligible
+        );
     }
 
     private static Map<String, Object> canonicalRange(final YearRewindWindow window) {
@@ -445,18 +420,7 @@ public class YearRewindService {
         return awards.stream()
                 .filter(a -> a.getSeason() != null
                         && window.overlaps(a.getSeason().getStartDate(), a.getSeason().getEndDate()))
-                .map(result -> {
-                    final Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("seasonId", result.getSeason().getId());
-                    row.put("seasonNumber", result.getSeason().getSeasonNumber());
-                    row.put("seasonStart", result.getSeason().getStartDate().toString());
-                    row.put("seasonEnd", result.getSeason().getEndDate().toString());
-                    row.put("category", result.getCategory().name());
-                    row.put("categoryLabel", result.getCategory().getLabel());
-                    row.put("placementLevel", result.getPlacementLevel());
-                    row.put("metricValue", result.getMetricValue());
-                    return row;
-                })
+                .map(result -> SeasonService.awardToMap(result, false))
                 .toList();
     }
 
@@ -465,16 +429,7 @@ public class YearRewindService {
                 .findBySteamIdAndGameDateGreaterThanEqualAndGameDateLessThanOrderByGameDateDesc(
                         steamId, window.startInclusive(), window.endExclusive())
                 .stream()
-                .map(s -> {
-                    final Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("gameDate", s.getGameDate().toString());
-                    row.put("insightType", s.getInsightType().name());
-                    row.put("headline", s.getHeadline());
-                    row.put("detail", s.getDetail());
-                    row.put("statLabel", s.getStatLabel());
-                    row.put("statValue", s.getStatValue());
-                    return row;
-                })
+                .map(PlayerSpotlightService::spotlightToMap)
                 .toList();
     }
 

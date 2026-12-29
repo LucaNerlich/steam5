@@ -18,8 +18,6 @@ type LeaderEntry = {
 /**
  * Renders the achievements leaderboard as a responsive list of cards.
  *
- * @param achievements - Achievement records to display
- * @param leaderboardEntries - Leaderboard players matched to achievement winners
  */
 export default function AchievementsTable({
     achievements,

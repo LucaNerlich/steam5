@@ -1,7 +1,6 @@
 package org.steam5.service;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -17,7 +16,6 @@ import org.steam5.repository.details.SteamAppDetailRepository;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -32,14 +30,8 @@ public class StatisticsService {
     private final CacheManager cacheManager;
     private final LeaderboardMvRepository leaderboardMvRepository;
 
-    /**
-     * Returns the all-time query result when {@code startDate} is null, the ranged result otherwise.
-     */
-    private static <R> List<R> fetch(final Supplier<List<R>> allTime,
-                                     final Supplier<List<R>> ranged,
-                                     final LocalDate startDate) {
-        return startDate == null ? allTime.get() : ranged.get();
-    }
+    private static final LocalDate ALL_TIME_START = LocalDate.of(1970, 1, 1);
+    private static final LocalDate ALL_TIME_END = LocalDate.of(9999, 12, 31);
 
     /**
      * Awards the first non-already-awarded user in {@code candidates}. No-op when the list is empty.
@@ -72,20 +64,12 @@ public class StatisticsService {
     }
 
     @Cacheable(value = "stats-long", key = "'stats-review-buckets-'+#mode", unless = "#result == null")
-    public List<Bucket> reviewBuckets(BucketMode mode) {
+    public List<ReviewsBucketRepository.Bucket> reviewBuckets(BucketMode mode) {
         return switch (mode) {
-            case EQUAL_WIDTH -> reviewsBucketRepository.equalWidth().stream()
-                    .map(b -> new Bucket(b.bucket(), b.lower(), b.upper(), b.label(), b.countInBucket()))
-                    .toList();
-            case EQUAL_COUNT -> reviewsBucketRepository.equalCount().stream()
-                    .map(b -> new Bucket(b.bucket(), b.lower(), b.upper(), b.label(), b.countInBucket()))
-                    .toList();
-            case LINEAR_WINSORIZED -> reviewsBucketRepository.linearWinsorized().stream()
-                    .map(b -> new Bucket(b.bucket(), b.lower(), b.upper(), b.label(), b.countInBucket()))
-                    .toList();
-            case LOG_SPACE -> reviewsBucketRepository.logSpace().stream()
-                    .map(b -> new Bucket(b.bucket(), b.lower(), b.upper(), b.label(), b.countInBucket()))
-                    .toList();
+            case EQUAL_WIDTH -> reviewsBucketRepository.equalWidth();
+            case EQUAL_COUNT -> reviewsBucketRepository.equalCount();
+            case LINEAR_WINSORIZED -> reviewsBucketRepository.linearWinsorized();
+            case LOG_SPACE -> reviewsBucketRepository.logSpace();
         };
     }
 
@@ -115,19 +99,9 @@ public class StatisticsService {
                 .orElseGet(() -> seasonService.ensureSeasonForDate(today));
         final LocalDate asOfDate = season.getEndDate().isBefore(today) ? season.getEndDate() : today;
         final String cacheKey = "stats-user-labels-season:" + season.getSeasonNumber() + ":" + asOfDate;
-        final Cache cache = cacheManager.getCache("stats-hourly");
-        if (cache != null) {
-            final Cache.ValueWrapper wrapper = cache.get(cacheKey);
-            if (wrapper != null && wrapper.get() instanceof List<?> cached) {
-                @SuppressWarnings("unchecked") final List<UserLabel> cachedEntries = (List<UserLabel>) cached;
-                return cachedEntries;
-            }
-        }
-
-        final List<UserLabel> result = getUserAchievementsForTimeframe(Timeframe.SEASON, season.getStartDate(), asOfDate);
-        if (cache != null) {
-            cache.put(cacheKey, result);
-        }
+        @SuppressWarnings("unchecked")
+        final List<UserLabel> result = CacheSupport.getOrPut(cacheManager, "stats-hourly", cacheKey, List.class,
+                () -> getUserAchievementsForTimeframe(Timeframe.SEASON, season.getStartDate(), asOfDate));
         return result;
     }
 
@@ -161,9 +135,8 @@ public class StatisticsService {
 
         switch (timeframe) {
             case ALL_TIME -> {
-                // Use all-time queries (no date range)
-                processAchievements(result, alreadyAwarded, MIN_ROUNDS, null, null);
-                return Collections.unmodifiableList(result);
+                startDate = ALL_TIME_START;
+                endDate = ALL_TIME_END;
             }
             case MONTHLY -> {
                 // Last 30 days including today
@@ -201,55 +174,54 @@ public class StatisticsService {
 
     private void processAchievements(final List<UserLabel> result, final Set<String> alreadyAwarded,
                                      final int minRounds, final LocalDate startDate, final LocalDate endDate) {
+        final List<GuessRepository.AvgTimeRow> submissionTimes =
+                guessRepository.findUsersByAvgSubmissionTimeAscInRange(startDate, endDate, minRounds);
         // Time-of-day
         awardFirst(result, alreadyAwarded,
-                fetch(() -> guessRepository.findUsersByAvgSubmissionTimeAsc(minRounds),
-                        () -> guessRepository.findUsersByAvgSubmissionTimeAscInRange(startDate, endDate, minRounds),
-                        startDate),
+                submissionTimes,
                 GuessRepository.AvgTimeRow::getSteamId,
                 row -> new UserLabel(row.getSteamId(), UserAchievement.EARLY_BIRD, row.getAvgMinutes(), null, null, null, null));
 
+        final Comparator<GuessRepository.AvgTimeRow> nightOwlOrder = Comparator
+                .comparing(GuessRepository.AvgTimeRow::getAvgMinutes).reversed()
+                .thenComparing(GuessRepository.AvgTimeRow::getSteamId);
         awardFirst(result, alreadyAwarded,
-                fetch(() -> guessRepository.findUsersByAvgSubmissionTimeDesc(minRounds),
-                        () -> guessRepository.findUsersByAvgSubmissionTimeDescInRange(startDate, endDate, minRounds),
-                        startDate),
+                submissionTimes.stream().sorted(nightOwlOrder).toList(),
                 GuessRepository.AvgTimeRow::getSteamId,
                 row -> new UserLabel(row.getSteamId(), UserAchievement.NIGHT_OWL, row.getAvgMinutes(), null, null, null, null));
 
         // Accuracy / skill
         awardFirst(result, alreadyAwarded,
-                fetch(() -> guessRepository.findUsersByAvgPointsDesc(minRounds),
-                        () -> guessRepository.findUsersByAvgPointsDescInRange(startDate, endDate, minRounds),
-                        startDate),
+                guessRepository.findUsersByAvgPointsDescInRange(startDate, endDate, minRounds),
                 GuessRepository.AvgPointsRow::getSteamId,
                 row -> new UserLabel(row.getSteamId(), UserAchievement.SHARPSHOOTER, null, row.getAvgPoints(), null, null, null));
 
         awardFirst(result, alreadyAwarded,
-                fetch(() -> guessRepository.findUsersByPerfectRoundsDesc(minRounds),
-                        () -> guessRepository.findUsersByPerfectRoundsDescInRange(startDate, endDate, minRounds),
-                        startDate),
+                guessRepository.findUsersByPerfectRoundsDescInRange(startDate, endDate, minRounds),
                 GuessRepository.PerfectRoundsRow::getSteamId,
                 row -> new UserLabel(row.getSteamId(), UserAchievement.BULLSEYE, null, null, row.getPerfects(), null, null));
 
         awardFirst(result, alreadyAwarded,
-                fetch(() -> guessRepository.findUsersByPerfectDaysDesc(minRounds),
-                        () -> guessRepository.findUsersByPerfectDaysDescInRange(startDate, endDate, minRounds),
-                        startDate),
+                guessRepository.findUsersByPerfectDaysDescInRange(startDate, endDate, minRounds),
                 GuessRepository.PerfectDaysRow::getSteamId,
                 row -> new UserLabel(row.getSteamId(), UserAchievement.PERFECT_DAY, null, null, null, row.getPerfectDays(), null));
 
         // Speed
+        final List<GuessRepository.DailyTimeDiffRow> dailyTimeDiffs =
+                guessRepository.findUsersByDailyTimeDiffAscInRange(startDate, endDate, minRounds);
         awardFirst(result, alreadyAwarded,
-                fetch(() -> guessRepository.findUsersByDailyTimeDiffAsc(minRounds),
-                        () -> guessRepository.findUsersByDailyTimeDiffAscInRange(startDate, endDate, minRounds),
-                        startDate),
+                dailyTimeDiffs,
                 GuessRepository.DailyTimeDiffRow::getSteamId,
                 row -> new UserLabel(row.getSteamId(), UserAchievement.CHEETAH, null, null, null, null, row.getTotalSeconds()));
 
+        final Comparator<GuessRepository.DailyTimeDiffRow> roundsDesc = Comparator
+                .comparing(GuessRepository.DailyTimeDiffRow::getRounds).reversed();
+        final Comparator<GuessRepository.DailyTimeDiffRow> slothOrder = Comparator
+                .comparing(GuessRepository.DailyTimeDiffRow::getTotalSeconds).reversed()
+                .thenComparing(roundsDesc)
+                .thenComparing(GuessRepository.DailyTimeDiffRow::getSteamId);
         awardFirst(result, alreadyAwarded,
-                fetch(() -> guessRepository.findUsersByDailyTimeDiffDesc(minRounds),
-                        () -> guessRepository.findUsersByDailyTimeDiffDescInRange(startDate, endDate, minRounds),
-                        startDate),
+                dailyTimeDiffs.stream().sorted(slothOrder).toList(),
                 GuessRepository.DailyTimeDiffRow::getSteamId,
                 row -> new UserLabel(row.getSteamId(), UserAchievement.SLOTH, null, null, null, null, row.getTotalSeconds()));
     }
@@ -350,13 +322,21 @@ public class StatisticsService {
 
     @Cacheable(value = "stats-hourly", key = "'daily-avg-scores'", unless = "#result == null")
     public DailyAvgScoreStats getDailyAvgScoreStats() {
-        final List<GuessRepository.DailyAvgScoreRow> allScores = guessRepository.findDailyAvgScoresDesc();
-        if (allScores.isEmpty()) {
+        final List<GuessRepository.DailyAvgScoreRow> rows =
+                guessRepository.findDailyAvgScoresInRange(ALL_TIME_START, ALL_TIME_END);
+        if (rows.isEmpty()) {
             return new DailyAvgScoreStats(null, null);
         }
-        final GuessRepository.DailyAvgScoreRow highest = allScores.get(0);
-        final List<GuessRepository.DailyAvgScoreRow> lowestScores = guessRepository.findDailyAvgScoresAsc();
-        final GuessRepository.DailyAvgScoreRow lowest = lowestScores.isEmpty() ? null : lowestScores.get(0);
+        final Comparator<GuessRepository.DailyAvgScoreRow> byAvgScore =
+                Comparator.comparing(GuessRepository.DailyAvgScoreRow::getAvgScore);
+        final GuessRepository.DailyAvgScoreRow highest = rows.stream()
+                .filter(row -> row.getAvgScore() != null)
+                .max(byAvgScore)
+                .orElse(null);
+        final GuessRepository.DailyAvgScoreRow lowest = rows.stream()
+                .filter(row -> row.getAvgScore() != null)
+                .min(byAvgScore)
+                .orElse(null);
         return new DailyAvgScoreStats(
                 highest != null ? new DailyAvgScore(highest.getGameDate(), highest.getAvgScore(), highest.getPlayerCount()) : null,
                 lowest != null ? new DailyAvgScore(lowest.getGameDate(), lowest.getAvgScore(), lowest.getPlayerCount()) : null
@@ -384,9 +364,6 @@ public class StatisticsService {
     }
 
     public record LabelCount(String label, long count) {
-    }
-
-    public record Bucket(int bucket, Long lower, Long upper, String label, long count) {
     }
 
     // "Achievement" Labels with metrics

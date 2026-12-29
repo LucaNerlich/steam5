@@ -1,9 +1,9 @@
-import type {Metadata} from "next";
 import Link from "next/link";
 import "@/styles/components/archive-list.css";
 import ArchiveSummary from "@/components/ArchiveSummary";
 import GameStatistics from "@/components/GameStatistics";
-import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS } from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
+import {pageMetadata} from "@/lib/seo";
 
 const ONE_DAY_REVALIDATE_SECONDS = 86400;
 const ARCHIVE_DAY_LIST_LIMIT = 5000;
@@ -11,31 +11,23 @@ const ARCHIVE_DAY_LIST_LIMIT = 5000;
 export const revalidate = 86400;
 
 async function loadDays(): Promise<string[]> {
-    const res = await fetch(`${backend}/api/review-game/days?limit=${ARCHIVE_DAY_LIST_LIMIT}`, {
-        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-        headers: {'accept': 'application/json'},
-        next: {revalidate: ONE_DAY_REVALIDATE_SECONDS},
-    });
     // An outage is not "no archive days": throwing renders the error boundary instead
     // of a permanent empty state that a crawler would cache.
-    if (!res.ok) throw new Error(`Failed to load archive days (${res.status})`);
-    const data: unknown = await res.json();
+    const {data, status} = await fetchBackendJson<unknown>(
+        `/api/review-game/days?limit=${ARCHIVE_DAY_LIST_LIMIT}`,
+        {revalidate: ONE_DAY_REVALIDATE_SECONDS, throwOnFailure: true},
+    );
+    if (!data) throw new Error(`Failed to load archive days (${status})`);
     if (!Array.isArray(data)) throw new Error('Unexpected archive days payload');
     return data.filter((date): date is string => typeof date === "string");
 }
 
 async function loadBuckets(): Promise<{ buckets: string[]; bucketTitles: string[] }> {
-    try {
-        const res = await fetch(`${backend}/api/review-game/buckets`, {
-            signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-            headers: {'accept': 'application/json'},
-            next: {revalidate: 86400},
-        });
-        if (!res.ok) return {buckets: [], bucketTitles: []};
-        return res.json();
-    } catch {
-        return {buckets: [], bucketTitles: []};
-    }
+    const {data} = await fetchBackendJson<{ buckets: string[]; bucketTitles: string[] }>(
+        "/api/review-game/buckets",
+        {revalidate: 86400},
+    );
+    return data ?? {buckets: [], bucketTitles: []};
 }
 
 type ArchiveMonthDay = {
@@ -45,14 +37,12 @@ type ArchiveMonthDay = {
 
 export async function loadMonthArchiveDays(month: string, revalidateSeconds: number): Promise<ArchiveMonthDay[]> {
     if (!isValidMonth(month)) return [];
-    const res = await fetch(`${backend}/api/review-game/archive/month?month=${encodeURIComponent(month)}`, {
-        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-        headers: {'accept': 'application/json'},
-        next: {revalidate: revalidateSeconds},
-    });
     // An outage must reach the error boundary, not render a month with missing game links.
-    if (!res.ok) throw new Error(`Failed to load archive month ${month} (${res.status})`);
-    const data: unknown = await res.json();
+    const {data, status} = await fetchBackendJson<unknown>(
+        `/api/review-game/archive/month?month=${encodeURIComponent(month)}`,
+        {revalidate: revalidateSeconds, throwOnFailure: true},
+    );
+    if (!data) throw new Error(`Failed to load archive month ${month} (${status})`);
     if (!Array.isArray(data)) throw new Error(`Unexpected archive month payload for ${month}`);
     return data
         .filter((row): row is ArchiveMonthDay => {
@@ -212,30 +202,16 @@ export default async function ArchiveIndexPage({searchParams}: ArchivePageProps)
     );
 }
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
     title: 'Archive',
     description: 'Browse previous daily challenges for Steam Review Guesser.',
-    alternates: {
-        canonical: '/review-guesser/archive',
-    },
+    path: '/review-guesser/archive',
     keywords: [
         'Steam',
         'archive',
         'past challenges',
         'review guessing game'
     ],
-    openGraph: {
-        title: 'Archive',
-        description: 'Browse previous daily challenges for Steam Review Guesser.',
-        url: '/review-guesser/archive',
-        images: ['/og'],
-    },
-    twitter: {
-        card: 'summary_large_image',
-        title: 'Archive',
-        description: 'Browse previous daily challenges for Steam Review Guesser.',
-        images: ['/og'],
-    },
-};
+});
 
 

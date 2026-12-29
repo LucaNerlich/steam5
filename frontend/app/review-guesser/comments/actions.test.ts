@@ -22,6 +22,10 @@ function form(gameDate: unknown, body: unknown): FormData {
     return fd;
 }
 
+function post(gameDate: unknown, body: unknown) {
+    return postCommentAction(undefined, form(gameDate, body));
+}
+
 function mockResponse(status: number, body: unknown) {
     return {
         ok: status >= 200 && status < 300,
@@ -54,7 +58,7 @@ describe('postCommentAction backend origin', () => {
 
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hi'));
+        const res = await post('2026-07-31', 'hi');
 
         expect(res).toEqual({ok: false, error: 'Could not reach the comment service — please try again.'});
         expect(fetchMock).not.toHaveBeenCalled();
@@ -68,7 +72,7 @@ describe('postCommentAction backend origin', () => {
         await loadActions();
         fetchMock.mockResolvedValueOnce(mockResponse(200, {id: 1}));
 
-        await postCommentAction(undefined, form('2026-07-31', 'hi'));
+        await post('2026-07-31', 'hi');
 
         expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.com/api/review-game/comments/2026-07-31');
     });
@@ -76,27 +80,19 @@ describe('postCommentAction backend origin', () => {
 
 describe('postCommentAction input validation', () => {
     it('rejects a missing or invalid gameDate', async () => {
-        expect(await postCommentAction(undefined, form(undefined, 'hi'))).toEqual({
-            ok: false,
-            error: 'Invalid date',
-        });
-        expect(await postCommentAction(undefined, form('not-a-date', 'hi'))).toEqual({
-            ok: false,
-            error: 'Invalid date',
-        });
+        for (const gameDate of [undefined, 'not-a-date']) {
+            expect(await post(gameDate, 'hi')).toEqual({ok: false, error: 'Invalid date'});
+        }
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('rejects a blank body', async () => {
-        expect(await postCommentAction(undefined, form('2026-07-31', '   '))).toEqual({
-            ok: false,
-            error: 'Comment cannot be empty',
-        });
+        expect(await post('2026-07-31', '   ')).toEqual({ok: false, error: 'Comment cannot be empty'});
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('rejects a body over the max length', async () => {
-        const res = await postCommentAction(undefined, form('2026-07-31', 'x'.repeat(1001)));
+        const res = await post('2026-07-31', 'x'.repeat(1001));
         expect(res.ok).toBe(false);
         expect(res.error).toMatch(/1000 characters/);
         expect(fetchMock).not.toHaveBeenCalled();
@@ -107,7 +103,7 @@ describe('postCommentAction authentication', () => {
     it('returns unauthorized when no session cookie is present', async () => {
         cookieGet.mockReturnValue(undefined);
 
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hello'));
+        const res = await post('2026-07-31', 'hello');
 
         expect(res).toEqual({
             ok: false,
@@ -121,7 +117,7 @@ describe('postCommentAction authentication', () => {
         cookieGet.mockReturnValue({value: 'jwt-token'});
         fetchMock.mockResolvedValue(mockResponse(401, {error: 'unauthenticated'}));
 
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hello'));
+        const res = await post('2026-07-31', 'hello');
 
         expect(res.unauthorized).toBe(true);
         expect(res.ok).toBe(false);
@@ -134,7 +130,7 @@ describe('postCommentAction happy path and upstream errors', () => {
     it('POSTs to the backend with Bearer auth and returns the comment id', async () => {
         fetchMock.mockResolvedValue(mockResponse(201, {id: 42, body: 'hello'}));
 
-        const res = await postCommentAction(undefined, form('2026-07-31', '  hello  '));
+        const res = await post('2026-07-31', '  hello  ');
 
         expect(res).toEqual({ok: true, commentId: 42});
         const [url, init] = fetchMock.mock.calls[0];
@@ -148,7 +144,7 @@ describe('postCommentAction happy path and upstream errors', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         fetchMock.mockRejectedValue(new Error('network down'));
 
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hello'));
+        const res = await post('2026-07-31', 'hello');
 
         expect(res.ok).toBe(false);
         expect(res.outcomeUnknown).toBe(true);
@@ -163,7 +159,7 @@ describe('postCommentAction happy path and upstream errors', () => {
     it('treats gateway timeouts (502/503/504) as outcome-unknown instead of a definitive failure', async () => {
         fetchMock.mockResolvedValue(mockResponse(502, {}));
 
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hello'));
+        const res = await post('2026-07-31', 'hello');
 
         expect(res.ok).toBe(false);
         expect(res.outcomeUnknown).toBe(true);
@@ -171,39 +167,18 @@ describe('postCommentAction happy path and upstream errors', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('maps day_not_complete from ApiError.message to a friendly error', async () => {
-        fetchMock.mockResolvedValue(mockResponse(400, {
-            error: 'Bad Request',
-            message: 'day_not_complete',
-        }));
+    it.each([
+        ['day_not_complete', 400, {error: 'Bad Request', message: 'day_not_complete'},
+            'Finish all rounds for this day before commenting.'],
+        ['not_current_game_day', 400, {error: 'not_current_game_day'},
+            'Comments are only open for today’s game.'],
+        ['rate_limit_exceeded', 429, {error: 'rate_limit_exceeded'},
+            'Too many comments — try again in a minute.'],
+    ])('maps %s to a friendly error', async (_code, status, body, message) => {
+        fetchMock.mockResolvedValue(mockResponse(status, body));
 
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hello'));
+        const res = await post('2026-07-31', 'hello');
 
-        expect(res).toEqual({
-            ok: false,
-            error: 'Finish all rounds for this day before commenting.',
-        });
-    });
-
-    it('maps not_current_game_day to a friendly error', async () => {
-        fetchMock.mockResolvedValue(mockResponse(400, {error: 'not_current_game_day'}));
-
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hello'));
-
-        expect(res).toEqual({
-            ok: false,
-            error: 'Comments are only open for today’s game.',
-        });
-    });
-
-    it('maps rate_limit_exceeded to a friendly error', async () => {
-        fetchMock.mockResolvedValue(mockResponse(429, {error: 'rate_limit_exceeded'}));
-
-        const res = await postCommentAction(undefined, form('2026-07-31', 'hello'));
-
-        expect(res).toEqual({
-            ok: false,
-            error: 'Too many comments — try again in a minute.',
-        });
+        expect(res).toEqual({ok: false, error: message});
     });
 });

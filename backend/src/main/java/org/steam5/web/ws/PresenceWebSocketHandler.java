@@ -36,7 +36,6 @@ public class PresenceWebSocketHandler extends TextWebSocketHandler {
      * <p>Sessions with invalid tickets or rejected registrations are closed with a policy-violation
      * status. A presence snapshot is broadcast after successful registration.</p>
      *
-     * @param session the newly established WebSocket session
      */
     @Override
     public void afterConnectionEstablished(final WebSocketSession session) {
@@ -87,8 +86,6 @@ public class PresenceWebSocketHandler extends TextWebSocketHandler {
     /**
      * Processes a text message received from a WebSocket client.
      *
-     * @param session the WebSocket session that sent the message
-     * @param message the received text message
      */
     @Override
     protected void handleTextMessage(final WebSocketSession session, final TextMessage message) {
@@ -98,8 +95,6 @@ public class PresenceWebSocketHandler extends TextWebSocketHandler {
     /**
      * Removes the closed session from presence tracking and broadcasts the updated presence snapshot.
      *
-     * @param session the closed WebSocket session
-     * @param status  the reason the connection was closed
      */
     @Override
     public void afterConnectionClosed(final WebSocketSession session, final CloseStatus status) {

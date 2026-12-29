@@ -46,7 +46,7 @@ public class AuthController {
     // Allowlist for the state/nonce param: alphanumeric + hyphens/underscores, 8–128 chars
     private static final Pattern SAFE_STATE_PATTERN = Pattern.compile("[A-Za-z0-9_-]{8,128}");
 
-    // Fix #9: reuse a single HttpClient across all callback requests instead of
+    // reuse a single HttpClient across all callback requests instead of
     // constructing one per login (which discards the internal thread/connection pool).
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NEVER)
@@ -86,20 +86,20 @@ public class AuthController {
             @RequestParam(value = "redirect", required = false) String redirect,
             @RequestParam(value = "state", required = false) String state) {
 
-        // Fix #2: validate redirect against the trusted frontend origin; fall back
+        // validate redirect against the trusted frontend origin; fall back
         // to the configured default if the supplied value is absent or untrusted.
         final String baseReturnTo = (redirect == null || redirect.isBlank() || !SteamOpenIdUtils.isAllowedRedirect(redirect, defaultRedirectBase))
                 ? defaultRedirectBase + "/api/auth/steam/callback"
                 : redirect;
 
-        // Fix #6: if the frontend supplied a CSRF state token, embed it in the
+        // if the frontend supplied a CSRF state token, embed it in the
         // return_to URL so Steam carries it back in the redirect, and the
         // callback can verify it against the browser's cookie.
         final String withState = (state != null && SAFE_STATE_PATTERN.matcher(state).matches())
                 ? baseReturnTo + (baseReturnTo.contains("?") ? "&" : "?") + "state=" + SteamOpenIdUtils.enc(state)
                 : baseReturnTo;
 
-        // Fix #10: bind a server-side single-use nonce to the exact return-to URL
+        // bind a server-side single-use nonce to the exact return-to URL
         // this login builds. The callback consumes it and verifies the echoed
         // openid.return_to matches, closing the assertion-replay window.
         final String returnTo = withState + (withState.contains("?") ? "&" : "?") + "nonce=" + SteamOpenIdUtils.enc(nonceStore.issue(baseOf(withState)));
@@ -183,7 +183,7 @@ public class AuthController {
         try {
             final String body = SteamOpenIdUtils.buildCheckAuthBody(params);
 
-            // Fix #1: ALWAYS send the check_authentication request to the hardcoded
+            // ALWAYS send the check_authentication request to the hardcoded
             // Steam endpoint.  Never trust the client-supplied openid.op_endpoint —
             // doing so would allow an attacker to point the backend at an arbitrary
             // server that returns is_valid:true (SSRF + authentication bypass).

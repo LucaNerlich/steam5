@@ -39,10 +39,7 @@ public class SeasonController {
         LocalDate todayUtc = GameDate.todayUtc();
         Season season = seasonService.findSeasonContaining(todayUtc)
                 .orElseGet(() -> seasonService.ensureSeasonForDate(todayUtc));
-        List<SeasonAwardResult> awards = season.getStatus() == SeasonStatus.FINALIZED
-                ? seasonService.listAwardsForSeason(season.getId())
-                : List.of();
-        SeasonView view = mapper.mapSeason(season, awards);
+        SeasonView view = mapper.mapSeason(season, awardsFor(season));
         long daysRemaining = Math.max(0, ChronoUnit.DAYS.between(todayUtc, season.getEndDate()) + 1);
         CurrentSeasonResponse response = new CurrentSeasonResponse(
                 view,
@@ -73,10 +70,7 @@ public class SeasonController {
             if (season.getStatus() != SeasonStatus.FINALIZED && !includeCurrent) {
                 continue;
             }
-            List<SeasonAwardResult> awards = season.getStatus() == SeasonStatus.FINALIZED
-                    ? seasonService.listAwardsForSeason(season.getId())
-                    : List.of();
-            response.add(mapper.mapSeason(season, awards));
+            response.add(mapper.mapSeason(season, awardsFor(season)));
             if (response.size() >= normalizedLimit) break;
         }
         return ResponseEntity.ok()
@@ -90,10 +84,7 @@ public class SeasonController {
             unless = "#result == null || #result.body == null")
     public ResponseEntity<SeasonDetailView> seasonDetail(@PathVariable String seasonIdentifier) {
         Season season = resolveSeason(seasonIdentifier);
-        List<SeasonAwardResult> awards = season.getStatus() == SeasonStatus.FINALIZED
-                ? seasonService.listAwardsForSeason(season.getId())
-                : List.of();
-        SeasonView seasonView = mapper.mapSeason(season, awards);
+        SeasonView seasonView = mapper.mapSeason(season, awardsFor(season));
         SeasonService.SeasonReport report = seasonService.buildSeasonReport(season);
         SeasonService.SeasonSummary summary = report.summary();
         List<PlayerHighlight> players = mapper.mapTopPlayers(report.players(), SEASON_TOP_PLAYERS_LIMIT);
@@ -135,6 +126,12 @@ public class SeasonController {
         } catch (NumberFormatException e) {
             return identifier;
         }
+    }
+
+    private List<SeasonAwardResult> awardsFor(Season season) {
+        return season.getStatus() == SeasonStatus.FINALIZED
+                ? seasonService.listAwardsForSeason(season.getId())
+                : List.of();
     }
 
     private Season resolveSeason(String identifier) {

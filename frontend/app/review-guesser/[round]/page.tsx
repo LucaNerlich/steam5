@@ -8,7 +8,7 @@ import ReviewGuesserRound from "@/components/ReviewGuesserRound";
 import {notFound} from "next/navigation";
 import {parseRoundIndex} from "@/lib/roundRoute";
 import {loadTodayState} from "@/lib/reviewGameServer";
-import {SITE_BASE} from "@/lib/seo";
+import {pageMetadata, SITE_BASE} from "@/lib/seo";
 
 export const revalidate = 60;
 
@@ -80,31 +80,18 @@ export async function generateMetadata({params}: { params: Promise<{ round: stri
         const description = `Play today's Steam Review guessing game.`;
         const ogUrl = new URL(SITE_BASE);
         ogUrl.pathname = '/og';
-        return {
+        return pageMetadata({
             title,
             description,
+            path: `/review-guesser/${round}`,
             keywords: [
                 'Steam',
                 'Steam reviews',
                 'review guessing game',
                 'daily challenge'
             ],
-            alternates: {
-                canonical: `/review-guesser/${round}`,
-            },
-            openGraph: {
-                title,
-                description,
-                url: `/review-guesser/${round}`,
-                images: [ogUrl.toString()],
-            },
-            twitter: {
-                card: 'summary_large_image',
-                title,
-                description,
-                images: [ogUrl.toString()],
-            },
-        };
+            images: [ogUrl.toString()],
+        });
     }
 
     const pick = today.picks[roundIndex - 1];
@@ -122,9 +109,10 @@ export async function generateMetadata({params}: { params: Promise<{ round: stri
     } catch {
         imageUrl = new URL(rawImg.startsWith('/') ? rawImg : `/${rawImg}`, base).toString();
     }
-    return {
+    return pageMetadata({
         title,
         description,
+        path: `/review-guesser/${roundIndex}`,
         keywords: [
             'Steam',
             'Steam reviews',
@@ -133,22 +121,8 @@ export async function generateMetadata({params}: { params: Promise<{ round: stri
             `round ${roundIndex}`,
             pick.name
         ],
-        alternates: {
-            canonical: `/review-guesser/${roundIndex}`,
-        },
-        openGraph: {
-            title,
-            description,
-            url: `/review-guesser/${roundIndex}`,
-            images: [imageUrl],
-        },
-        twitter: {
-            card: 'summary_large_image',
-            title,
-            description,
-            images: [imageUrl],
-        },
-    };
+        images: [imageUrl],
+    });
 }
 
 

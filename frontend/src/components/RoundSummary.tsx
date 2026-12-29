@@ -3,66 +3,40 @@
 import React from "react";
 import "@/styles/components/reviewRoundSummary.css";
 import {scoreForRound} from "@/lib/scoring";
-import type {RoundResult, StoredDay} from "@/lib/storage";
-import useStoredDay from "@/components/round/useStoredDay";
+import type {RoundResult} from "@/lib/storage";
+
+export function scoreDay(
+    buckets: string[],
+    results: Record<number, RoundResult>,
+    totalRounds: number,
+): {rows: Array<{index: number; result: RoundResult; bar: string}>; total: number} {
+    const rows: Array<{index: number; result: RoundResult; bar: string}> = [];
+    let total = 0;
+    for (let i = 1; i <= totalRounds; i++) {
+        const result = results[i];
+        if (!result) continue;
+        const {bar, points} = scoreForRound(buckets, result.selectedLabel, result.actualBucket);
+        total += points;
+        rows.push({index: i, result, bar});
+    }
+    return {rows, total};
+}
 
 export default function RoundSummary(props: {
     buckets: string[];
-    gameDate?: string;
     totalRounds: number;
-    latestRound: number;
-    latest: {
-        appId: number;
-        pickName?: string;
-        selectedLabel: string;
-        actualBucket: string;
-        totalReviews: number;
-        correct: boolean
-    };
-    // Optional: provide full results when user is authenticated (server-provided),
-    // so we don't rely on localStorage only
-    results?: Record<number, {
-        pickName?: string;
-        appId: number;
-        selectedLabel: string;
-        actualBucket: string;
-        totalReviews: number;
-        correct: boolean
-    }>
+    results: Record<number, RoundResult>;
 }) {
-    const {buckets, gameDate, totalRounds, latestRound, latest, results} = props;
-    // From the shared external store, not a render-phase localStorage read: the read made
-    // the server HTML and the hydration render disagree (React logs a hydration error and
-    // discards that render) and never subscribed to later writes.
-    const stored = useStoredDay(gameDate);
-    if (!gameDate) return null;
+    const {buckets, totalRounds, results} = props;
+    if (Object.keys(results).length < totalRounds) return null;
 
-    // When the parent passes an authoritative (pick-validated) map, count only that; the
-    // stored fallback is for direct callers that do not provide one.
-    const merged: Record<number, RoundResult> = results ?? stored?.results ?? {};
-
-    const isComplete = Object.keys(merged).length >= totalRounds;
-    if (!isComplete) return null;
-
-    let total = 0;
-    const bars: string[] = [];
-    for (let i = 1; i <= totalRounds; i++) {
-        const r = merged[i] || (i === latestRound ? latest : undefined);
-        if (!r) continue;
-        const {bar, points} = scoreForRound(buckets, r.selectedLabel, r.actualBucket);
-        total += points;
-        bars.push(bar);
-    }
+    const {rows, total} = scoreDay(buckets, results, totalRounds);
     const maxTotal = 5 * totalRounds;
 
     return (
-        <>
-            <div className="review-round__summary" aria-live="polite">
-                <div className="summary-bar">{bars.join('')}</div>
-                <div className="summary-points"><strong>Score:</strong> {total}/{maxTotal}</div>
-            </div>
-        </>
+        <div className="review-round__summary" aria-live="polite">
+            <div className="summary-bar">{rows.map((r) => r.bar).join('')}</div>
+            <div className="summary-points"><strong>Score:</strong> {total}/{maxTotal}</div>
+        </div>
     );
 }
-
-

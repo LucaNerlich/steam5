@@ -1,16 +1,18 @@
 import type {Metadata} from "next";
+import type {ReactNode} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {formatDate} from "@/lib/format";
 import {groupAwardsByCategory} from "@/lib/seasons";
 import SeasonAwardPlacement from "@/components/SeasonAwardPlacement";
+import JsonLd from "@/components/JsonLd";
 import type {SeasonDetailResponse, DailyHighlight, RoundHighlight} from "@/types/seasons";
-import {buildBreadcrumbJsonLd, serializeJsonLd} from "@/lib/seo";
+import {buildBreadcrumbJsonLd, pageMetadata} from "@/lib/seo";
 import "@/styles/components/season-detail.css";
 import "@/styles/components/seasons.css";
 import {Routes} from "../../../routes";
-import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS } from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 
 type PageParams = {
     params: {
@@ -25,18 +27,14 @@ const decimalFormatter = new Intl.NumberFormat(undefined, {maximumFractionDigits
 const percentFormatter = new Intl.NumberFormat(undefined, {style: "percent", maximumFractionDigits: 1});
 
 export async function fetchSeasonDetail(seasonNumber: string): Promise<SeasonDetailResponse | null> {
-    const res = await fetch(`${backend}/api/seasons/${encodeURIComponent(seasonNumber)}`, {
-        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-        headers: {"accept": "application/json"},
-        next: {
-            revalidate: 600,
-            tags: [`season-detail-${seasonNumber}`]
-        }
-    });
+    const {data, status} = await fetchBackendJson<SeasonDetailResponse>(
+        `/api/seasons/${encodeURIComponent(seasonNumber)}`,
+        {revalidate: 600, tags: [`season-detail-${seasonNumber}`], throwOnFailure: true},
+    );
     // null is reserved for a missing season; an outage must render the error boundary.
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Failed to load season ${seasonNumber} (${res.status})`);
-    return res.json() as Promise<SeasonDetailResponse>;
+    if (status === 404) return null;
+    if (!data) throw new Error(`Failed to load season ${seasonNumber} (${status})`);
+    return data;
 }
 
 type MetadataParams = {
@@ -53,9 +51,10 @@ export async function generateMetadata({params}: MetadataParams): Promise<Metada
         : `Detailed stats for Steam Review Guesser Season #${seasonLabel}.`;
     const canonical = Routes.seasonDetail(seasonLabel);
 
-    return {
+    return pageMetadata({
         title,
         description,
+        path: canonical,
         keywords: [
             "recap",
             "statistics",
@@ -65,22 +64,7 @@ export async function generateMetadata({params}: MetadataParams): Promise<Metada
             "Steam Review Guesser",
             `Season ${seasonLabel}`
         ],
-        alternates: {
-            canonical
-        },
-        openGraph: {
-            title,
-            description,
-            url: canonical,
-            images: ["/og"]
-        },
-        twitter: {
-            card: "summary_large_image",
-            title,
-            description,
-            images: ["/og"]
-        }
-    };
+    });
 }
 
 export const revalidate = 600;
@@ -109,9 +93,7 @@ export default async function SeasonDetailPage({params}: {params: PageParams["pa
 
     return (
         <section className="container season-detail">
-            <script type="application/ld+json" dangerouslySetInnerHTML={{
-                __html: serializeJsonLd(breadcrumbJsonLd)
-            }} />
+            <JsonLd data={breadcrumbJsonLd} />
 
             <header className="season-detail__hero">
                 <div className="season-detail__pill">Season #{season.seasonNumber}</div>
@@ -138,15 +120,11 @@ export default async function SeasonDetailPage({params}: {params: PageParams["pa
             </header>
 
             <section className="season-detail__section">
-                <header className="season-detail__section-header">
-                    <div>
-                        <p className="season-detail__eyebrow">Season snapshot</p>
-                        <h2>Performance overview</h2>
-                    </div>
-                    {statsUpdated && (
-                        <p className="season-detail__muted">Updated through {statsUpdated}</p>
-                    )}
-                </header>
+                <SectionHeader
+                    eyebrow="Season snapshot"
+                    title="Performance overview"
+                    aside={statsUpdated && <p className="season-detail__muted">Updated through {statsUpdated}</p>}
+                />
                 {summary.totalPlayers === 0 ? (
                     <p className="season-detail__muted">No rounds have been recorded for this season yet.</p>
                 ) : (
@@ -187,31 +165,27 @@ export default async function SeasonDetailPage({params}: {params: PageParams["pa
 
             {summary.totalPlayers > 0 && (
                 <section className="season-detail__section">
-                    <header className="season-detail__section-header">
-                        <div>
-                            <p className="season-detail__eyebrow">Daily highlights</p>
-                            <h2>Standout challenge days</h2>
-                        </div>
-                        <p className="season-detail__muted">Links jump to the archive for each day.</p>
-                    </header>
+                    <SectionHeader
+                        eyebrow="Daily highlights"
+                        title="Standout challenge days"
+                        aside={<p className="season-detail__muted">Links jump to the archive for each day.</p>}
+                    />
                     <div className="season-detail__highlights">
                         <HighlightCard highlight={highlights?.highestAvg} title="Highest average score" description="Players crushed the picks this day."/>
                         <HighlightCard highlight={highlights?.lowestAvg} title="Toughest challenge" description="Lowest average score across the season."/>
                         <HighlightCard highlight={highlights?.busiest} title="Most active day" description="Highest number of unique players."/>
-                        <RoundHighlightCard highlight={highlights?.easiestRound} title="Easiest round" description="Highest average points in a single round."/>
-                        <RoundHighlightCard highlight={highlights?.hardestRound} title="Hardest round" description="Lowest average points in a single round."/>
+                        <HighlightCard highlight={highlights?.easiestRound} title="Easiest round" description="Highest average points in a single round."/>
+                        <HighlightCard highlight={highlights?.hardestRound} title="Hardest round" description="Lowest average points in a single round."/>
                     </div>
                 </section>
             )}
 
             <section className="season-detail__section">
-                <header className="season-detail__section-header">
-                    <div>
-                        <p className="season-detail__eyebrow">Top performers</p>
-                        <h2>Season leaderboard</h2>
-                    </div>
-                    <p className="season-detail__muted">Top 15 players ranked by total points.</p>
-                </header>
+                <SectionHeader
+                    eyebrow="Top performers"
+                    title="Season leaderboard"
+                    aside={<p className="season-detail__muted">Top 15 players ranked by total points.</p>}
+                />
                 {topPlayers.length === 0 ? (
                     <p className="season-detail__muted">No player stats yet.</p>
                 ) : (
@@ -270,13 +244,11 @@ export default async function SeasonDetailPage({params}: {params: PageParams["pa
             </section>
 
             <section className="season-detail__section">
-                <header className="season-detail__section-header">
-                    <div>
-                        <p className="season-detail__eyebrow">Season awards</p>
-                        <h2>Category winners</h2>
-                    </div>
-                    <p className="season-detail__muted">Top placements per award category.</p>
-                </header>
+                <SectionHeader
+                    eyebrow="Season awards"
+                    title="Category winners"
+                    aside={<p className="season-detail__muted">Top placements per award category.</p>}
+                />
                 {season.awards.length === 0 ? (
                     <p className="season-detail__muted">Awards will appear once the season is finalized.</p>
                 ) : (
@@ -310,6 +282,18 @@ export default async function SeasonDetailPage({params}: {params: PageParams["pa
     );
 }
 
+function SectionHeader({eyebrow, title, aside}: {eyebrow: string; title: string; aside?: ReactNode}) {
+    return (
+        <header className="season-detail__section-header">
+            <div>
+                <p className="season-detail__eyebrow">{eyebrow}</p>
+                <h2>{title}</h2>
+            </div>
+            {aside}
+        </header>
+    );
+}
+
 function StatsCard({label, value, subline}: {label: string; value: string; subline?: string}) {
     return (
         <article className="season-detail__stat-card">
@@ -320,7 +304,11 @@ function StatsCard({label, value, subline}: {label: string; value: string; subli
     );
 }
 
-function HighlightCard({highlight, title, description}: {highlight: DailyHighlight | null | undefined; title: string; description: string}) {
+function HighlightCard({highlight, title, description}: {
+    highlight: DailyHighlight | RoundHighlight | null | undefined;
+    title: string;
+    description: string;
+}) {
     if (!highlight) {
         return (
             <article className="season-detail__highlight-card">
@@ -330,50 +318,22 @@ function HighlightCard({highlight, title, description}: {highlight: DailyHighlig
             </article>
         );
     }
-    const archiveLink = `${Routes.archive}/${highlight.date}`;
+    const round = "roundIndex" in highlight ? highlight : null;
+    const archiveLink = round
+        ? `${Routes.archive}/${highlight.date}#round-${round.roundIndex}`
+        : `${Routes.archive}/${highlight.date}`;
+    const heading = round ? (round.appName || `App ${round.appId}`) : formatDate(highlight.date);
     return (
         <article className="season-detail__highlight-card">
             <p className="season-detail__eyebrow">{title}</p>
-            <h3>{formatDate(highlight.date)}</h3>
+            <h3>{heading}</h3>
             <p className="season-detail__muted">{description}</p>
+            {round && (
+                <p className="season-detail__muted">{formatDate(highlight.date)} · Round {round.roundIndex}</p>
+            )}
             <dl className="season-detail__highlight-metrics">
                 <div>
-                    <dt>Avg score</dt>
-                    <dd>{decimalFormatter.format(highlight.avgScore)}</dd>
-                </div>
-                <div>
-                    <dt>Players</dt>
-                    <dd>{numberFormatter.format(highlight.playerCount)}</dd>
-                </div>
-            </dl>
-            <Link href={archiveLink} className="season-detail__highlight-link">
-                View archive →
-            </Link>
-        </article>
-    );
-}
-
-function RoundHighlightCard({highlight, title, description}: {highlight: RoundHighlight | null | undefined; title: string; description: string}) {
-    if (!highlight) {
-        return (
-            <article className="season-detail__highlight-card">
-                <p className="season-detail__muted">{title}</p>
-                <p className="season-detail__stat-value">—</p>
-                <p className="season-detail__muted">{description}</p>
-            </article>
-        );
-    }
-    const archiveLink = `${Routes.archive}/${highlight.date}#round-${highlight.roundIndex}`;
-    const appLabel = highlight.appName || `App ${highlight.appId}`;
-    return (
-        <article className="season-detail__highlight-card">
-            <p className="season-detail__eyebrow">{title}</p>
-            <h3>{appLabel}</h3>
-            <p className="season-detail__muted">{description}</p>
-            <p className="season-detail__muted">{formatDate(highlight.date)} · Round {highlight.roundIndex}</p>
-            <dl className="season-detail__highlight-metrics">
-                <div>
-                    <dt>Avg points</dt>
+                    <dt>{round ? "Avg points" : "Avg score"}</dt>
                     <dd>{decimalFormatter.format(highlight.avgScore)}</dd>
                 </div>
                 <div>

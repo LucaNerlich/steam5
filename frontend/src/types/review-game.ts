@@ -1,10 +1,5 @@
 // Review Game API types
 
-export interface GuessRequest {
-    appId: number;
-    bucketGuess: string;
-}
-
 export interface GuessResponse {
     appId: number;
     totalReviews: number;

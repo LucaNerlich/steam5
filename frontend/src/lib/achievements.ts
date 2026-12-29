@@ -1,8 +1,6 @@
 /**
  * Achievement display metadata and formatting utilities.
  * Single source of truth for the frontend side of the achievement system.
- * Used by both LeaderboardTable (inline badge tooltips) and AchievementsTable
- * (the standalone achievements section).
  */
 
 export type UserAchievement = {
@@ -15,35 +13,48 @@ export type UserAchievement = {
     totalSeconds?: number;
 };
 
-export const ACHIEVEMENT_LABELS: Record<string, string> = {
-    EARLY_BIRD: 'Early Bird',
-    NIGHT_OWL: 'Night Owl',
-    SHARPSHOOTER: 'Sharpshooter',
-    BULLSEYE: 'Bullseye',
-    PERFECT_DAY: 'Perfect Day',
-    CHEETAH: 'Cheetah',
-    SLOTH: 'Sloth',
+type AchievementDefinition = {
+    label: string;
+    title: string;
+    icon: string;
+    metric: (achievement: UserAchievement) => {text: string; title: string} | null;
 };
 
-export const ACHIEVEMENT_TITLES: Record<string, string> = {
-    EARLY_BIRD: 'Plays the earliest ☀',
-    NIGHT_OWL: 'Plays the latest 🌙',
-    SHARPSHOOTER: 'Highest average points per guess 🔫',
-    BULLSEYE: 'Most perfect rounds (points = 5) 🎯',
-    PERFECT_DAY: 'Most days with perfect total points 🎩',
-    CHEETAH: 'Least time between first and last guess per day 🐆',
-    SLOTH: 'Most time between first and last guess per day 🦥',
+const timeMetric = (a: UserAchievement) => {
+    const text = a.avgMinutes != null ? formatTimeOfDay(a.avgMinutes) : null;
+    return text ? {text, title: `avg: ${text}`} : null;
 };
 
-export const ACHIEVEMENT_ICONS: Record<string, string> = {
-    EARLY_BIRD: '☀',
-    NIGHT_OWL: '🌙',
-    SHARPSHOOTER: '🔫',
-    BULLSEYE: '🎯',
-    PERFECT_DAY: '🎩',
-    CHEETAH: '🐆',
-    SLOTH: '🦥',
+const durationMetric = (a: UserAchievement) => {
+    const text = a.totalSeconds != null ? formatDuration(a.totalSeconds) : null;
+    return text ? {text, title: `total: ${text}`} : null;
 };
+
+const countMetric = (get: (a: UserAchievement) => number | undefined, text: (n: number) => string, title = text) =>
+    (a: UserAchievement) => {
+        const n = get(a);
+        return n != null ? {text: text(n), title: title(n)} : null;
+    };
+
+const ACHIEVEMENTS: Record<string, AchievementDefinition> = {
+    EARLY_BIRD: {label: 'Early Bird', title: 'Plays the earliest ☀', icon: '☀', metric: timeMetric},
+    NIGHT_OWL: {label: 'Night Owl', title: 'Plays the latest 🌙', icon: '🌙', metric: timeMetric},
+    SHARPSHOOTER: {label: 'Sharpshooter', title: 'Highest average points per guess 🔫', icon: '🔫',
+        metric: countMetric(a => a.avgPoints, n => `${n.toFixed(2)} pts/guess`)},
+    BULLSEYE: {label: 'Bullseye', title: 'Most perfect rounds (points = 5) 🎯', icon: '🎯',
+        metric: countMetric(a => a.perfectRounds, n => `${n} rounds`, n => `${n} perfect rounds`)},
+    PERFECT_DAY: {label: 'Perfect Day', title: 'Most days with perfect total points 🎩', icon: '🎩',
+        metric: countMetric(a => a.perfectDays, n => `${n} days`, n => `${n} perfect days`)},
+    CHEETAH: {label: 'Cheetah', title: 'Least time between first and last guess per day 🐆', icon: '🐆', metric: durationMetric},
+    SLOTH: {label: 'Sloth', title: 'Most time between first and last guess per day 🦥', icon: '🦥', metric: durationMetric},
+};
+
+const achievementField = (field: 'label' | 'title' | 'icon'): Record<string, string> =>
+    Object.fromEntries(Object.entries(ACHIEVEMENTS).map(([key, def]) => [key, def[field]]));
+
+export const ACHIEVEMENT_LABELS = achievementField('label');
+export const ACHIEVEMENT_TITLES = achievementField('title');
+export const ACHIEVEMENT_ICONS = achievementField('icon');
 
 export function getAchievementLabel(key: string | null | undefined): string | null {
     if (!key) return null;
@@ -85,54 +96,13 @@ export function getAchievementTitle(
     achievement?: UserAchievement,
 ): string | undefined {
     if (!key) return undefined;
-    const baseTitle = ACHIEVEMENT_TITLES[key];
-    if (!achievement) return baseTitle;
-    switch (key) {
-        case 'EARLY_BIRD':
-        case 'NIGHT_OWL':
-            return achievement.avgMinutes != null
-                ? `${baseTitle} (avg: ${formatTimeOfDay(achievement.avgMinutes)})`
-                : baseTitle;
-        case 'SHARPSHOOTER':
-            return achievement.avgPoints != null
-                ? `${baseTitle} (${achievement.avgPoints.toFixed(2)} pts/guess)`
-                : baseTitle;
-        case 'BULLSEYE':
-            return achievement.perfectRounds != null
-                ? `${baseTitle} (${achievement.perfectRounds} perfect rounds)`
-                : baseTitle;
-        case 'PERFECT_DAY':
-            return achievement.perfectDays != null
-                ? `${baseTitle} (${achievement.perfectDays} perfect days)`
-                : baseTitle;
-        case 'CHEETAH':
-        case 'SLOTH':
-            return achievement.totalSeconds != null
-                ? `${baseTitle} (total: ${formatDuration(achievement.totalSeconds)})`
-                : baseTitle;
-        default:
-            return baseTitle;
-    }
+    const def = ACHIEVEMENTS[key];
+    if (!def) return undefined;
+    if (!achievement) return def.title;
+    const metric = def.metric(achievement);
+    return metric ? `${def.title} (${metric.title})` : def.title;
 }
 
 export function achievementMetricText(key: string, achievement: UserAchievement): string | null {
-    switch (key) {
-        case 'EARLY_BIRD':
-        case 'NIGHT_OWL':
-            if (achievement.avgMinutes != null) {
-                return formatTimeOfDay(achievement.avgMinutes);
-            }
-            return null;
-        case 'SHARPSHOOTER':
-            return achievement.avgPoints != null ? `${achievement.avgPoints.toFixed(2)} pts/guess` : null;
-        case 'BULLSEYE':
-            return achievement.perfectRounds != null ? `${achievement.perfectRounds} rounds` : null;
-        case 'PERFECT_DAY':
-            return achievement.perfectDays != null ? `${achievement.perfectDays} days` : null;
-        case 'CHEETAH':
-        case 'SLOTH':
-            return achievement.totalSeconds != null ? formatDuration(achievement.totalSeconds) : null;
-        default:
-            return null;
-    }
+    return ACHIEVEMENTS[key]?.metric(achievement)?.text ?? null;
 }

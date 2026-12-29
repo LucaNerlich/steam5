@@ -85,7 +85,6 @@ public class RoundPresenceService {
     /**
      * Registers a WebSocket session if the configured connection limits allow it.
      *
-     * @param session the WebSocket session to register
      * @return {@code OK} when registered, or the applicable limit result when registration is rejected
      */
     public RegisterResult register(final WebSocketSession session) {
@@ -123,7 +122,6 @@ public class RoundPresenceService {
     /**
      * Removes a session from its scope and updates the active connection counters.
      *
-     * @param session the WebSocket session to remove
      */
     public void unregister(final WebSocketSession session) {
         final String scopeKey = scopeKeyOf(session);
@@ -145,8 +143,6 @@ public class RoundPresenceService {
     /**
      * Prunes a session from a scope list and releases its send wrapper.
      *
-     * @param list the scope's session list
-     * @param session the session to remove
      */
     private boolean pruneSession(final CopyOnWriteArrayList<WebSocketSession> list, final WebSocketSession session) {
         // Remove the wrapper unconditionally: a broadcast that races unregister may have
@@ -184,8 +180,6 @@ public class RoundPresenceService {
     /**
      * Processes a client message and refreshes the session activity timestamp for ping or pong messages.
      *
-     * @param session the WebSocket session associated with the message
-     * @param payload the client message payload
      */
     public void handleClientMessage(final WebSocketSession session, final String payload) {
         try {
@@ -316,8 +310,6 @@ public class RoundPresenceService {
     /**
      * Builds a presence snapshot from the currently open sessions.
      *
-     * @param sessions the sessions to include in the snapshot
-     * @return a snapshot containing connection totals, anonymous session counts,
      *         unique player counts, and authenticated player information
      */
     Snapshot computeSnapshot(final List<WebSocketSession> sessions) {
@@ -354,7 +346,6 @@ public class RoundPresenceService {
     /**
      * Gets the number of currently active registered connections.
      *
-     * @return the active connection count
      */
     public int activeConnectionCount() {
         return globalConnections.get();
@@ -363,7 +354,6 @@ public class RoundPresenceService {
     /**
      * Gets the number of sessions registered for a scope.
      *
-     * @param scopeKey the scope key to query
      * @return the number of registered sessions, or {@code 0} if the scope has no sessions
      */
     int scopeSize(final String scopeKey) {
@@ -385,7 +375,6 @@ public class RoundPresenceService {
     /**
      * Decrements the global connection count and the session's client IP count.
      *
-     * @param session the session whose connection counters are being removed
      */
     private void decrementConnectionCounters(final WebSocketSession session) {
         globalConnections.updateAndGet(current -> Math.max(0, current - 1));
@@ -406,7 +395,6 @@ public class RoundPresenceService {
     /**
      * Retrieves the scope key associated with a WebSocket session.
      *
-     * @param session the WebSocket session whose scope key is read
      * @return the session's scope key, or {@code null} if none is associated
      */
     private static String scopeKeyOf(final WebSocketSession session) {
@@ -416,7 +404,6 @@ public class RoundPresenceService {
     /**
      * Retrieves the client IP address associated with a WebSocket session.
      *
-     * @param session the WebSocket session
      * @return the client IP address, or {@code null} if none is associated
      */
     private static String clientIpOf(final WebSocketSession session) {

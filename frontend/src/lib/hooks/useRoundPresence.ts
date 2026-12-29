@@ -45,8 +45,6 @@ const RECONNECT_JITTER_MS = 2000;
 /**
  * Converts an HTTP origin to its corresponding WebSocket origin.
  *
- * @param origin - The origin to convert
- * @returns The WebSocket-form origin, or `origin` when it uses another scheme
  */
 function toWsOrigin(origin: string): string {
     if (origin.startsWith("https://")) return "wss://" + origin.slice("https://".length);
@@ -78,7 +76,6 @@ export class PresenceConnection {
     private ws: WebSocket | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private pingTimer: ReturnType<typeof setInterval> | null = null;
-    private closedByUser = false;
     /** True while the tab is hidden: keepalive stops and no reconnect is scheduled. */
     private paused = false;
     private retryCount = 0;
@@ -106,7 +103,7 @@ export class PresenceConnection {
      * No-op while a connection is open or already being established.
      */
     recover(): void {
-        if (this.disposed || this.closedByUser || this.paused) return;
+        if (this.disposed || this.paused) return;
         const readyState = this.ws?.readyState;
         if (readyState === WebSocket.OPEN || readyState === WebSocket.CONNECTING) return;
         this.clearReconnect();
@@ -141,7 +138,6 @@ export class PresenceConnection {
     /** Releases every resource: timers, socket, and in-flight ticket request. */
     destroy(): void {
         this.disposed = true;
-        this.closedByUser = true;
         this.clearReconnect();
         this.clearPing();
         const ws = this.ws;
@@ -282,11 +278,7 @@ export class PresenceConnection {
             if (this.disposed || this.ws !== ws) return;
             this.clearPing();
             this.ws = null;
-            if (this.closedByUser) {
-                this.callbacks.onStatusChange("idle");
-            } else {
-                this.scheduleReconnect();
-            }
+            this.scheduleReconnect();
         };
     }
 
@@ -294,7 +286,7 @@ export class PresenceConnection {
         // Don't burn reconnect attempts while the tab is backgrounded overnight: pings stop
         // while hidden, so the server's idle sweep closes the socket, and without this guard
         // onclose would immediately reopen it — forever, from every hidden tab.
-        if (this.disposed || this.closedByUser || this.paused || isDocumentHidden()) {
+        if (this.disposed || this.paused || isDocumentHidden()) {
             this.callbacks.onStatusChange("idle");
             return;
         }
@@ -313,8 +305,6 @@ export class PresenceConnection {
 /**
  * Tracks the real-time presence of players within a round.
  *
- * @param scopeKey - Identifier for the round or presence scope to monitor
- * @returns The current presence snapshot and connection status
  */
 export function useRoundPresence(scopeKey: string | null): PresenceSnapshot & {
     status: PresenceStatus;

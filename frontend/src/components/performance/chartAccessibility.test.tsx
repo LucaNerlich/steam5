@@ -1,3 +1,4 @@
+import type {ReactElement} from 'react';
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import BucketAccuracyBars from './BucketAccuracyBars';
@@ -21,103 +22,68 @@ const DATED = '2099-01-01';
 const TODAY = '2099-01-02';
 const STALE = '2000-01-01';
 
+const round = (selectedBucket: string, actualBucket: string, date = DATED) => ({selectedBucket, actualBucket, date});
+const render = (node: ReactElement) => renderToStaticMarkup(node);
+
 describe('performance charts expose their values', () => {
     it('BucketAccuracyBars names every bucket and its hit percentage', () => {
-        const html = renderToStaticMarkup(
-            <BucketAccuracyBars rounds={[
-                {selectedBucket: '1-100', actualBucket: '1-100', date: DATED},
-                {selectedBucket: '101-1000', actualBucket: '1-100', date: DATED},
-            ]} todayUtc={TODAY}/>,
-        );
-
+        const html = render(<BucketAccuracyBars
+            rounds={[round('1-100', '1-100'), round('101-1000', '1-100')]} todayUtc={TODAY}
+        />);
         expect(html).toContain('aria-label="Accuracy by bucket: 1-100 50%"');
     });
 
     it('OutcomeMixBar names every outcome with its count and share', () => {
-        const html = renderToStaticMarkup(
-            <OutcomeMixBar rounds={[
-                {selectedBucket: '1-100', actualBucket: '1-100', date: DATED},
-                {selectedBucket: '1-100', actualBucket: '1-100', date: DATED},
-                {selectedBucket: '101-1000', actualBucket: '1-100', date: DATED},
-                {selectedBucket: '1-100', actualBucket: '101-1000', date: DATED},
-            ]} todayUtc={TODAY}/>,
-        );
-
+        const html = render(<OutcomeMixBar
+            rounds={[round('1-100', '1-100'), round('1-100', '1-100'), round('101-1000', '1-100'), round('1-100', '101-1000')]}
+            todayUtc={TODAY}
+        />);
         expect(html).toContain('aria-label="Outcome mix: Hit 2 (50%), Too High 1 (25%), Too Low 1 (25%)"');
     });
 
     it('OutcomeMixBar shows No data instead of a fabricated 0% for an empty window', () => {
-        const html = renderToStaticMarkup(
-            <OutcomeMixBar rounds={[
-                {selectedBucket: '1-100', actualBucket: '1-100', date: STALE},
-            ]} todayUtc={TODAY}/>,
-        );
-
+        const html = render(<OutcomeMixBar rounds={[round('1-100', '1-100', STALE)]} todayUtc={TODAY}/>);
         expect(html).toContain('No data');
         expect(html).not.toContain('Hit 0 (0%)');
         expect(html).not.toContain('role="img"');
     });
 
     it('OutcomeMixBar shows No data for rounds with unparseable labels', () => {
-        const html = renderToStaticMarkup(
-            <OutcomeMixBar rounds={[
-                {selectedBucket: 'n/a', actualBucket: 'n/a', date: DATED},
-            ]} todayUtc={TODAY}/>,
-        );
-
+        const html = render(<OutcomeMixBar rounds={[round('n/a', 'n/a')]} todayUtc={TODAY}/>);
         expect(html).toContain('No data');
         expect(html).not.toContain('NaN');
     });
 
     it('HitRateVsAverageCard shows the no-data branch for an empty recent window', () => {
-        const html = renderToStaticMarkup(
-            <HitRateVsAverageCard rounds={[
-                {selectedBucket: '1-100', actualBucket: '1-100', date: STALE},
-            ]} globalHitRate={null} todayUtc={TODAY}/>,
-        );
-
+        const html = render(<HitRateVsAverageCard
+            rounds={[round('1-100', '1-100', STALE)]} globalHitRate={null} todayUtc={TODAY}
+        />);
         expect(html).toContain('aria-label="Hit rate vs average: yours no data, global no data"');
         expect(html).toContain('No data');
     });
 
-
     it('HitRateVsAverageCard renders the supplied global rate instead of fetching it', () => {
-        const html = renderToStaticMarkup(
-            <HitRateVsAverageCard rounds={[
-                {selectedBucket: '1-100', actualBucket: '1-100', date: STALE},
-            ]} globalHitRate={62} todayUtc={TODAY}/>,
-        );
-
+        const html = render(<HitRateVsAverageCard
+            rounds={[round('1-100', '1-100', STALE)]} globalHitRate={62} todayUtc={TODAY}
+        />);
         expect(html).toContain('global 62%');
         expect(html).not.toContain('global no data');
     });
+
     it('RollingHitRateSpark shows the no-data branch for an empty recent window', () => {
         const today = new Date().toISOString().slice(0, 10);
-        const html = renderToStaticMarkup(
-            <RollingHitRateSpark todayUtc={today}
-                rounds={[
-                {selectedBucket: '1-100', actualBucket: '1-100', date: STALE},
-            ]}/>,
-        );
-
+        const html = render(<RollingHitRateSpark todayUtc={today} rounds={[round('1-100', '1-100', STALE)]}/>);
         expect(html).toContain('No data');
         expect(html).not.toContain('latest 0%');
     });
 
     it('RollingHitRateSpark still names the measured values when the window has rounds', () => {
         const today = new Date().toISOString().slice(0, 10);
-        const html = renderToStaticMarkup(
-            <RollingHitRateSpark todayUtc={today}
-                rounds={[
-                {selectedBucket: '1-100', actualBucket: '1-100', date: today},
-            ]}/>,
-        );
-
+        const html = render(<RollingHitRateSpark todayUtc={today} rounds={[round('1-100', '1-100', today)]}/>);
         expect(html).toContain('min 100%, max 100%, latest 100%');
         // A one-point run must still paint (a single-point polyline is invisible).
         expect(html).toContain('<circle');
     });
-
 
     it('CalendarHeatmap does not paint days after today', () => {
         // The grid always emits 371 cells; the trailing ones used to render as "No play".
@@ -125,19 +91,18 @@ describe('performance charts expose their values', () => {
         // client clock instead of the prop would paint 2026-10-22 and fail.
         vi.useFakeTimers({now: new Date('2026-10-22T12:00:00Z')});
         try {
-            const html = renderToStaticMarkup(<CalendarHeatmap rounds={[]} todayUtc="2026-10-21"/>);
-
+            const html = render(<CalendarHeatmap rounds={[]} todayUtc="2026-10-21"/>);
             expect(html).toContain('2026-10-21');
             expect(html).not.toContain('2026-10-22');
         } finally {
             vi.useRealTimers();
         }
     });
+
     it('CalendarHeatmap does not paint leading cells before the fetched 365-day window', () => {
         // 2026-12-23 is a Wednesday: Monday of that week is 2025-12-22, two days before
         // the API's 2025-12-24..2026-12-23 window. Those days were never fetched.
-        const html = renderToStaticMarkup(<CalendarHeatmap rounds={[]} todayUtc="2026-12-23"/>);
-
+        const html = render(<CalendarHeatmap rounds={[]} todayUtc="2026-12-23"/>);
         expect(html).toContain('2025-12-24');
         expect(html).not.toContain('2025-12-23:');
         expect(html).not.toContain('2025-12-22:');
@@ -145,22 +110,18 @@ describe('performance charts expose their values', () => {
 
     it('CalendarHeatmap does not label the leading pre-window column with the previous month', () => {
         // todayUtc 2026-01-01: window starts 2025-01-02 (Thursday), grid starts Monday 2024-12-30.
-        const html = renderToStaticMarkup(<CalendarHeatmap rounds={[]} todayUtc="2026-01-01"/>);
-
+        const html = render(<CalendarHeatmap rounds={[]} todayUtc="2026-01-01"/>);
         expect(html).toMatch(/<text x="20"[^>]*>Jan<\/text>/);
     });
 
     it('CalendarHeatmap names the best day without an unweighted daily average', () => {
         const today = new Date().toISOString().slice(0, 10);
         const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-        const html = renderToStaticMarkup(
-            <CalendarHeatmap todayUtc={today} rounds={[
-                {date: today, points: 5},
-                {date: today, points: 5},
-                {date: yesterday, points: 1},
-            ]}/>,
-        );
-
+        const html = render(<CalendarHeatmap todayUtc={today} rounds={[
+            {date: today, points: 5},
+            {date: today, points: 5},
+            {date: yesterday, points: 1},
+        ]}/>);
         expect(html).toContain('2 active days');
         expect(html).toContain('best day');
         expect(html).not.toContain('busiest');
@@ -170,25 +131,14 @@ describe('performance charts expose their values', () => {
 
     it('CalendarHeatmap pluralises a single active day', () => {
         const today = new Date().toISOString().slice(0, 10);
-        const html = renderToStaticMarkup(
-            <CalendarHeatmap rounds={[{date: today, points: 5}]} todayUtc={today}/>,
-        );
-
+        const html = render(<CalendarHeatmap rounds={[{date: today, points: 5}]} todayUtc={today}/>);
         expect(html).toContain('1 active day,');
     });
 
     it('BiasBadge and OutcomeMixBar count the same outcome mix', () => {
-        const rounds = [
-            {selectedBucket: '', actualBucket: '', date: DATED},
-            {selectedBucket: '', actualBucket: '', date: DATED},
-            {selectedBucket: '1-100', actualBucket: '1-100', date: DATED},
-            {selectedBucket: '101-1000', actualBucket: '1-100', date: DATED},
-            {selectedBucket: '1-100', actualBucket: '101-1000', date: DATED},
-        ];
-
-        const badge = renderToStaticMarkup(<BiasBadge rounds={rounds}/>);
-        const mix = renderToStaticMarkup(<OutcomeMixBar rounds={rounds} todayUtc={TODAY}/>);
-
+        const rounds = [round('', ''), round('', ''), round('1-100', '1-100'), round('101-1000', '1-100'), round('1-100', '101-1000')];
+        const badge = render(<BiasBadge rounds={rounds}/>);
+        const mix = render(<OutcomeMixBar rounds={rounds} todayUtc={TODAY}/>);
         expect(badge).toContain('33% too high, 33% hits, 33% too low');
         expect(mix).toContain('Outcome mix: Hit 1 (33%), Too High 1 (33%), Too Low 1 (33%)');
     });

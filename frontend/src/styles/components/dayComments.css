@@ -139,13 +139,9 @@
     cursor: default;
 }
 
-.reaction-bar__error {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--color-error);
-}
-
-.day-comments__archive-error {
+.reaction-bar__error,
+.day-comments__archive-error,
+.comment-composer__error {
     margin: 0;
     font-size: 0.8rem;
     color: var(--color-error);
@@ -292,12 +288,14 @@
     white-space: nowrap;
 }
 
-.comment-composer__game-option:hover {
+.comment-composer__game-option:hover,
+.comment-composer__mention-option:hover {
     background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
     border-color: color-mix(in srgb, var(--color-primary) 30%, var(--color-border));
 }
 
-.comment-composer__input-wrap {
+.comment-composer__input-wrap,
+.reaction-bar__picker-wrap {
     position: relative;
 }
 
@@ -364,11 +362,6 @@
     white-space: nowrap;
 }
 
-.comment-composer__mention-option:hover {
-    background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
-    border-color: color-mix(in srgb, var(--color-primary) 30%, var(--color-border));
-}
-
 .comment-composer__mention-avatar {
     flex: 0 0 auto;
 }
@@ -424,12 +417,6 @@
     opacity: 1;
 }
 
-.comment-composer__error {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--color-error);
-}
-
 .reaction-bar {
     display: inline-flex;
     flex-wrap: wrap;
@@ -474,10 +461,6 @@ button.reaction-bar__chip:hover:not(:disabled) {
 .reaction-bar__chip--active {
     background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
     border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border));
-}
-
-.reaction-bar__picker-wrap {
-    position: relative;
 }
 
 .reaction-bar__picker {
@@ -540,16 +523,13 @@ button.reaction-bar__chip:hover:not(:disabled) {
         padding: 0.75rem 0.7rem 0.85rem;
     }
 
-    .day-comments__top {
+    .day-comments__top,
+    .comment-composer__actions {
         flex-wrap: wrap;
     }
 
     .reaction-bar {
         margin-left: auto;
-    }
-
-    .comment-composer__actions {
-        flex-wrap: wrap;
     }
 
     .comment-composer__submit {

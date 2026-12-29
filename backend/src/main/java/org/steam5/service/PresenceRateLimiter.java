@@ -14,7 +14,6 @@ public class PresenceRateLimiter {
     /**
      * Builds one fixed-window counter per limit from the configured presence properties.
      *
-     * @param properties the presence limits
      */
     public PresenceRateLimiter(final PresenceProperties properties) {
         this.ticketsByIp = new FixedWindowCounter(properties.getTicketRateLimitPerMinute());
@@ -36,7 +35,6 @@ public class PresenceRateLimiter {
     /**
      * Determines whether a presence ticket request is allowed for a user.
      *
-     * @param steamId the Steam user identifier used for rate limiting
      * @return {@code true} if the request is within the configured per-user limit or the identifier is blank, {@code false} otherwise
      */
     public boolean tryAcquireTicketForUser(final String steamId) {
@@ -47,7 +45,6 @@ public class PresenceRateLimiter {
     /**
      * Determines whether a WebSocket handshake attempt from an IP address is within the configured rate limit.
      *
-     * @param ip the source IP address
      * @return {@code true} if the attempt is allowed or the IP address is blank, {@code false} otherwise
      */
     public boolean tryAcquireHandshake(final String ip) {

@@ -47,10 +47,6 @@ public final class BlurHash {
     /**
      * Calculates the blur hash from the given image.
      *
-     * @param bufferedImage the image
-     * @param componentX    number of components in the x dimension
-     * @param componentY    number of components in the y dimension
-     * @return the blur hash
      */
     public static String encode(BufferedImage bufferedImage, int componentX, int componentY) {
         int width = bufferedImage.getWidth();
@@ -62,12 +58,6 @@ public final class BlurHash {
     /**
      * Calculates the blur hash from the given pixels.
      *
-     * @param pixels     width * height pixels, encoded as RGB integers (0xAARRGGBB)
-     * @param width      width of the bitmap
-     * @param height     height of the bitmap
-     * @param componentX number of components in the x dimension
-     * @param componentY number of components in the y dimension
-     * @return the blur hash
      */
     public static String encode(int[] pixels, int width, int height, int componentX, int componentY) {
 

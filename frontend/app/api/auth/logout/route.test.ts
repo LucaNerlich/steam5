@@ -12,6 +12,12 @@ async function loadRoute() {
     return await import('./route');
 }
 
+const logoutRequest = (headers: Record<string, string> = {}) => new NextRequest('https://steam5.org/api/auth/logout', {
+    method: 'POST',
+    // A same-origin browser POST navigation carries Origin; the guard requires it.
+    headers: {cookie: 's5_token=secret-token', origin: 'https://steam5.org', ...headers},
+});
+
 describe('POST', () => {
     beforeEach(() => {
         vi.stubEnv('NODE_ENV', 'production');
@@ -29,13 +35,8 @@ describe('POST', () => {
     it('never sends the session credential to a disallowed HTTP backend', async () => {
         const {POST} = await loadRoute();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        const request = new NextRequest('https://steam5.org/api/auth/logout', {
-            method: 'POST',
-            // A same-origin browser POST navigation carries Origin; the guard requires it.
-            headers: {cookie: 's5_token=secret-token', origin: 'https://steam5.org'},
-        });
 
-        const response = await POST(request);
+        const response = await POST(logoutRequest());
 
         expect(fetch).not.toHaveBeenCalled();
         // 303, not the 307 default: the browser must continue with GET, not re-POST the page.
@@ -48,16 +49,8 @@ describe('POST', () => {
         vi.stubEnv('NEXT_PUBLIC_API_DOMAIN', 'https://api.example.com');
         const {POST} = await loadRoute();
         vi.mocked(fetch).mockResolvedValue(new Response(null, {status: 200}));
-        const request = new NextRequest('https://steam5.org/api/auth/logout', {
-            method: 'POST',
-            headers: {
-                cookie: 's5_token=secret-token',
-                origin: 'https://steam5.org',
-                'x-forwarded-for': '203.0.113.7',
-            },
-        });
 
-        await POST(request);
+        await POST(logoutRequest({'x-forwarded-for': '203.0.113.7'}));
 
         const [, init] = vi.mocked(fetch).mock.calls[0];
         expect((init?.headers as Record<string, string>)['x-forwarded-for']).toBe('203.0.113.7');
@@ -68,12 +61,8 @@ describe('POST', () => {
         const {POST} = await loadRoute();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         vi.mocked(fetch).mockResolvedValue(new Response(null, {status: 429}));
-        const request = new NextRequest('https://steam5.org/api/auth/logout', {
-            method: 'POST',
-            headers: {cookie: 's5_token=secret-token', origin: 'https://steam5.org'},
-        });
 
-        const response = await POST(request);
+        const response = await POST(logoutRequest());
 
         expect(errorSpy.mock.calls.flat().join(' ')).toContain('429');
         expect(response.status).toBe(303);
@@ -83,12 +72,8 @@ describe('POST', () => {
     it('rejects a cross-site logout before touching the session', async () => {
         const {POST} = await loadRoute();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        const request = new NextRequest('https://steam5.org/api/auth/logout', {
-            method: 'POST',
-            headers: {cookie: 's5_token=secret-token', origin: 'https://evil.example'},
-        });
 
-        const response = await POST(request);
+        const response = await POST(logoutRequest({origin: 'https://evil.example'}));
 
         expect(response.status).toBe(403);
         // The session must survive a forced logout: no cookie clear, no redirect, no revocation call.

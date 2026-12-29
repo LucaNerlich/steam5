@@ -22,7 +22,6 @@ public class CorsConfig {
      * CORS silently rejected an origin that the handshake still accepted, and the failure looked
      * like a frontend bug.</p>
      *
-     * @param originsCsv the configured comma-separated origin list
      * @return the trimmed, non-empty entries
      */
     public static List<String> parseAllowedOrigins(final String originsCsv) {

@@ -1,14 +1,14 @@
 "use client";
 
 import React from "react";
-import {cutoffDateString, leadingBucketOrder} from "@/lib/rounds";
+import {leadingBucketOrder, roundsInWindow} from "@/lib/rounds";
+import PerfCard from "./PerfCard";
 
 type Round = { selectedBucket: string; actualBucket: string; date?: string };
 
 export default function BucketAccuracyBars({rounds, todayUtc}: { rounds: Round[]; todayUtc: string }): React.ReactElement {
     const DAYS_WINDOW = 30;
-    const cutoff = cutoffDateString(DAYS_WINDOW, todayUtc);
-    const last = rounds.filter(r => r.date && r.date >= cutoff);
+    const last = roundsInWindow(rounds, DAYS_WINDOW, todayUtc);
 
     const stats = (() => {
         const map = new Map<string, { hits: number; total: number }>();
@@ -26,8 +26,7 @@ export default function BucketAccuracyBars({rounds, todayUtc}: { rounds: Round[]
     })();
 
     return (
-        <div className="perf-card">
-            <div className="perf-card__title">Accuracy by bucket (last {DAYS_WINDOW} days)</div>
+        <PerfCard title={`Accuracy by bucket (last ${DAYS_WINDOW} days)`}>
             {stats.length === 0 ? (
                 <p className="text-muted">No data</p>
             ) : (
@@ -46,6 +45,6 @@ export default function BucketAccuracyBars({rounds, todayUtc}: { rounds: Round[]
                     ))}
                 </div>
             )}
-        </div>
+        </PerfCard>
     );
 }

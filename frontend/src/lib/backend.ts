@@ -34,8 +34,6 @@ export function forwardedForHeaders(req: NextRequest): Record<string, string> {
  * `NextRequest`, so the value is passed in directly — both paths must agree on
  * the relay contract documented above.
  *
- * @param xff - the incoming `x-forwarded-for` value, or null/undefined when the edge did not set one
- * @returns the header to forward, or an empty object when there is nothing to relay
  */
 export function forwardedForHeaderValue(xff: string | null | undefined): Record<string, string> {
     return xff ? {"x-forwarded-for": xff} : {};
@@ -49,30 +47,76 @@ export type BackendFetchOptions = {
     revalidate?: number;
     /** Cache tags for a revalidating fetch. */
     tags?: string[];
+    /** Opt out of Next's data cache (`cache: "no-store"`). */
+    noStore?: boolean;
+    /** Upstream base URL; defaults to {@link BACKEND_ORIGIN}. */
+    baseUrl?: string;
+    /** Bound for the upstream call; defaults to {@link BACKEND_TIMEOUT_MS}. */
+    timeoutMs?: number;
+    /** Rethrow network/parse failures instead of returning null data. */
+    throwOnFailure?: boolean;
+};
+
+export type BackendFetchResult<T> = {
+    data: T | null;
+    headers: Headers;
+    /** Upstream HTTP status, or null when the request failed before a response. */
+    status: number | null;
 };
 
 /**
- * Server-side backend GET for page prefetches: bounded, JSON, null on any failure.
- * Returns the response headers too, since some pages relay a freshness header.
+ * Server-side backend GET for page prefetches: bounded, JSON, null on any failure unless
+ * `throwOnFailure` is set. Returns status and headers so callers can distinguish a 404 from
+ * an outage or relay a freshness header.
  */
 export async function fetchBackendJson<T>(
     path: string,
     options: BackendFetchOptions = {},
-): Promise<{data: T | null; headers: Headers}> {
+): Promise<BackendFetchResult<T>> {
+    let status: number | null = null;
     try {
-        const res = await fetch(`${BACKEND_ORIGIN}${path}`, {
+        const res = await fetch(`${options.baseUrl ?? BACKEND_ORIGIN}${path}`, {
             headers: {accept: "application/json"},
-            ...(options.revalidate === undefined
-                ? {}
-                : {next: {revalidate: options.revalidate, ...(options.tags ? {tags: options.tags} : {})}}),
-            signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+            ...(options.noStore
+                ? {cache: "no-store"}
+                : options.revalidate === undefined
+                    ? {}
+                    : {next: {revalidate: options.revalidate, ...(options.tags ? {tags: options.tags} : {})}}),
+            signal: AbortSignal.timeout(options.timeoutMs ?? BACKEND_TIMEOUT_MS),
         });
-        if (!res.ok) return {data: null, headers: res.headers};
-        return {data: await res.json() as T, headers: res.headers};
-    } catch {
+        status = res.status;
+        if (!res.ok) return {data: null, headers: res.headers, status};
+        return {data: await res.json() as T, headers: res.headers, status};
+    } catch (error) {
+        if (options.throwOnFailure) throw error;
         // Build-time or backend outage: callers render their fallback.
-        return {data: null, headers: new Headers()};
+        return {data: null, headers: new Headers(), status};
     }
+}
+
+/** Client-side JSON GET that throws on a non-ok response so SWR surfaces the failure. */
+export async function fetchJson<T>(url: string): Promise<T> {
+    const res = await fetch(url, {headers: {accept: "application/json"}});
+    if (!res.ok) throw new Error(`Failed to load ${url}: ${res.status}`);
+    return res.json() as Promise<T>;
+}
+
+/** Client-side JSON GET for optional decoration: null on any failure. */
+export async function fetchOptionalJson<T>(url: string): Promise<T | null> {
+    try {
+        const res = await fetch(url, {headers: {accept: "application/json"}});
+        if (!res.ok) return null;
+        return await res.json() as T;
+    } catch {
+        return null;
+    }
+}
+
+function problemJsonResponse(status: number, detail: string, headers: Record<string, string>): NextResponse {
+    return NextResponse.json(
+        {type: "about:blank", title: "Bad Gateway", status, detail},
+        {status, headers: {...headers, "content-type": "application/problem+json"}},
+    );
 }
 
 export type ProxyOptions = {
@@ -156,10 +200,7 @@ export async function proxyBackendJson(req: NextRequest, options: ProxyOptions):
             console.error(`[proxy] ${path} responded ${res.status}`);
             relayed["Cache-Control"] = privateNoStore ? "private, no-store" : "no-store";
             if (problemJsonOnError) {
-                return NextResponse.json(
-                    {type: "about:blank", title: "Bad Gateway", status: res.status, detail: errorMessage},
-                    {status: res.status, headers: {...relayed, "content-type": "application/problem+json"}},
-                );
+                return problemJsonResponse(res.status, errorMessage, relayed);
             }
             return NextResponse.json(errorBody ?? {error: errorMessage}, {status: res.status, headers: relayed});
         }
@@ -172,10 +213,7 @@ export async function proxyBackendJson(req: NextRequest, options: ProxyOptions):
         console.error(`[proxy] ${path} failed`, error);
         const headers = {"Cache-Control": privateNoStore ? "private, no-store" : "no-store"};
         if (problemJsonOnError) {
-            return NextResponse.json(
-                {type: "about:blank", title: "Bad Gateway", status: 502, detail: errorMessage},
-                {status: 502, headers: {...headers, "content-type": "application/problem+json"}},
-            );
+            return problemJsonResponse(502, errorMessage, headers);
         }
         return NextResponse.json({error: errorMessage}, {status: 502, headers});
     }

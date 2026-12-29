@@ -8,8 +8,6 @@ const NO_STORE = {"Cache-Control": "private, no-store"} as const;
 /**
  * Determines whether a scope key matches the expected date-based format.
  *
- * @param scopeKey - The scope key to validate
- * @returns `true` if the scope key contains a `YYYY-MM-DD` date with an optional numeric suffix, `false` otherwise.
  */
 function isValidScopeKey(scopeKey: string): boolean {
     return /^\d{4}-\d{2}-\d{2}(:\d+:\d+)?$/.test(scopeKey);
@@ -22,8 +20,6 @@ function isValidScopeKey(scopeKey: string): boolean {
  * endpoint), so it is deliberately exposed as POST rather than GET: GET requests
  * are issued by prefetchers and crawlers without user intent or CSRF protection.
  *
- * @param request - Request containing the scope key query parameter and authentication cookie
- * @returns A JSON response containing the ticket, or `null` when the scope is invalid, authentication is unavailable, or the backend request fails
  */
 export async function POST(request: NextRequest) {
     const scopeKey = request.nextUrl.searchParams.get('scopeKey') ?? '';

@@ -2,15 +2,25 @@
 
 import "@/styles/components/leaderboard.css";
 import Link from "next/link";
-import useSWR from "swr";
 import {formatDeception, formatMostMissed, HardestGame} from "@/lib/hardestGames";
 import {archiveHref} from "@/lib/format";
-import {fetchRefreshedJson, formatRefreshedAt} from "@/lib/leaderboard";
+import {
+    LastUpdated,
+    LeaderboardTableShell,
+    useLeaderboardTable,
+    type TableColumn,
+} from "@/components/LeaderboardTable";
 
 const ENDPOINT = "/api/stats/game/hardest";
 
-type Fetched = Awaited<ReturnType<typeof fetcher>>;
-const fetcher = (url: string) => fetchRefreshedJson<HardestGame[]>(url);
+const COLUMNS: TableColumn[] = [
+    {label: '#', title: 'Rank by difficulty (1 = hardest)', num: true},
+    {label: 'Game', title: 'Steam game name with links to the Steam store and the archive page for the latest pick date', style: {maxWidth: '220px'}},
+    {label: 'Avg Score', title: 'Average points scored by all players on this game (0–5 scale)', num: true},
+    {label: 'Players', title: 'Number of unique players who guessed this game', num: true},
+    {label: 'Deception', title: 'Whether players consistently over-guessed (🔺) or under-guessed (🔻) the review count, and what percentage guessed in that wrong direction'},
+    {label: 'Most Missed', title: 'The review-count bucket most frequently chosen when players guessed wrong (and how many times), plus the correct answer'},
+];
 
 export default function HardestGamesTable(props: {
     initialData?: HardestGame[] | null;
@@ -18,46 +28,26 @@ export default function HardestGamesTable(props: {
 }) {
     const refreshInterval = props.refreshMs ?? 3600000;
 
-    const {data: hardestGamesResult, error, isLoading} = useSWR<Fetched>(ENDPOINT, fetcher, {
+    const {data, refreshedAt, fallback} = useLeaderboardTable<HardestGame>(
+        ENDPOINT,
         refreshInterval,
-        revalidateOnFocus: true,
-        focusThrottleInterval: refreshInterval,
-        fallbackData: props.initialData ? {data: props.initialData, refreshedAt: null} : undefined,
-    });
+        props.initialData,
+        {
+            error: 'Failed to load hardest games. Please try again soon.',
+            loading: 'Loading hardest games…',
+            empty: 'No games available yet. Check back once more rounds have been played.',
+        },
+    );
 
-    const data = hardestGamesResult?.data;
-    const refreshedAt = hardestGamesResult?.refreshedAt ?? null;
-    const lastUpdatedText = formatRefreshedAt(refreshedAt);
-
-    if (error && !data) {
-        return <p className="text-muted">Failed to load hardest games. Please try again soon.</p>;
-    }
-    if (isLoading && !props.initialData) {
-        return <p className="text-muted">Loading hardest games…</p>;
-    }
-    if (!data) {
-        return <p className="text-muted">Loading hardest games…</p>;
-    }
-    if (data.length === 0) {
-        return <p className="text-muted">No games available yet. Check back once more rounds have been played.</p>;
-    }
+    if (fallback) return <p className="text-muted">{fallback}</p>;
 
     return (
         <div className="leaderboard">
-            <div className="leaderboard__scroll">
-                <table className="leaderboard__table" aria-label="Hardest games ranked by lowest average score">
-                    <thead>
-                    <tr>
-                        <th scope="col" className="num" title="Rank by difficulty (1 = hardest)">#</th>
-                        <th scope="col" style={{maxWidth: '220px'}} title="Steam game name with links to the Steam store and the archive page for the latest pick date">Game</th>
-                        <th scope="col" className="num" title="Average points scored by all players on this game (0–5 scale)">Avg Score</th>
-                        <th scope="col" className="num" title="Number of unique players who guessed this game">Players</th>
-                        <th scope="col" title="Whether players consistently over-guessed (🔺) or under-guessed (🔻) the review count, and what percentage guessed in that wrong direction">Deception</th>
-                        <th scope="col" title="The review-count bucket most frequently chosen when players guessed wrong (and how many times), plus the correct answer">Most Missed</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    {data.map((game, i) => {
+            <LeaderboardTableShell
+                ariaLabel="Hardest games ranked by lowest average score"
+                columns={COLUMNS}
+            >
+                {data.map((game, i) => {
                     const archive = archiveHref(game.latestPickDate);
                     return (
                         <tr key={game.appId}>
@@ -99,14 +89,8 @@ export default function HardestGamesTable(props: {
                         </tr>
                     );
                 })}
-                    </tbody>
-                </table>
-            </div>
-            {lastUpdatedText && (
-                <p className="text-muted leaderboard__last-updated">
-                    Last updated: {lastUpdatedText}
-                </p>
-            )}
+            </LeaderboardTableShell>
+            <LastUpdated refreshedAt={refreshedAt}/>
         </div>
     );
 }

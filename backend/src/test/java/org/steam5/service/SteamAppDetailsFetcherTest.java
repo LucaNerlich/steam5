@@ -44,7 +44,7 @@ class SteamAppDetailsFetcherTest {
     @Test
     void bulkIngestUsesTheBatchFlagAndClearsTheAggregateOnce() throws Exception {
         when(properties.getApiKey()).thenReturn("key");
-        final JobsConfig.SteamAppDetails details = mock(JobsConfig.SteamAppDetails.class);
+        final JobsConfig.BatchLimit details = mock(JobsConfig.BatchLimit.class);
         when(jobsConfig.getSteamAppDetails()).thenReturn(details);
         when(details.getBatchLimit()).thenReturn(10);
         when(ingestStateRepository.findById("steam_app_details")).thenReturn(Optional.empty());

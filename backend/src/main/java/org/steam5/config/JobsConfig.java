@@ -16,36 +16,21 @@ import org.springframework.context.annotation.Configuration;
 @ConfigurationProperties(prefix = "jobs")
 public class JobsConfig {
 
-    private SteamAppList steamAppList = new SteamAppList();
-    private SteamAppReviews steamAppReviews = new SteamAppReviews();
-    private SteamAppDetails steamAppDetails = new SteamAppDetails();
-    private Blurhash blurhash = new Blurhash();
+    private BatchLimit steamAppList = new BatchLimit(1);
+    private BatchLimit steamAppReviews = new BatchLimit(1000);
+    private BatchLimit steamAppDetails = new BatchLimit(500);
+    private BatchLimit blurhash = new BatchLimit(100);
 
     @Getter
     @Setter
-    public static class SteamAppList {
-        /** Max Steam API list pages per run (each page may contain up to 50k apps). */
-        private int batchLimit = 1;
-    }
+    public static class BatchLimit {
+        private int batchLimit;
 
-    @Getter
-    @Setter
-    public static class SteamAppReviews {
-        /** Max apps whose review counts are fetched per ingest run. */
-        private int batchLimit = 1000;
-    }
+        public BatchLimit() {
+        }
 
-    @Getter
-    @Setter
-    public static class SteamAppDetails {
-        /** Max apps whose store details are fetched per ingest run. */
-        private int batchLimit = 500;
-    }
-
-    @Getter
-    @Setter
-    public static class Blurhash {
-        /** Max screenshots encoded per full blurhash job run. */
-        private int batchLimit = 100;
+        public BatchLimit(int batchLimit) {
+            this.batchLimit = batchLimit;
+        }
     }
 }

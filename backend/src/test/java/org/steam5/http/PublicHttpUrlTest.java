@@ -7,7 +7,6 @@ import java.net.HttpURLConnection;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.util.Optional;
 
 import javax.net.ssl.HttpsURLConnection;
@@ -57,45 +56,37 @@ class PublicHttpUrlTest {
 
     @Test
     void rejectsNonHttpSchemes() {
-        assertTrue(PublicHttpUrl.httpsTarget("file:///etc/passwd").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("ftp://example.com/a.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("javascript:alert(1)").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget(null).isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("").isEmpty());
+        for (final String url : new String[]{
+                "file:///etc/passwd", "ftp://example.com/a.png", "javascript:alert(1)", null, ""}) {
+            assertTrue(PublicHttpUrl.httpsTarget(url).isEmpty(), String.valueOf(url));
+        }
     }
 
     @Test
     void rejectsPrivateAndMetadataIpLiterals() {
-        assertTrue(PublicHttpUrl.httpsTarget("https://127.0.0.1/x").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("http://10.0.0.5/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://192.168.1.10/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://172.16.0.1/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("http://169.254.169.254/latest/meta-data").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://100.64.0.1/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://0.0.0.1/x").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[fc00::1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::7f00:1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::127.0.0.1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::ffff:127.0.0.1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::ffff:7f00:1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::ffff:10.0.0.1]/img.png").isEmpty());
-        // IPv4-translated literals (RFC 6052) textually carry the private v4 address
-        // behind a ::ffff:0: prefix that used to pass the whole guard.
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::ffff:0:127.0.0.1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::ffff:0:7f00:1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::ffff:0:10.0.0.1]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::ffff:0:a00:1]/img.png").isEmpty());
-        // 240.0.0.0/4 and the limited broadcast address are reserved, not public.
-        assertTrue(PublicHttpUrl.httpsTarget("https://240.0.0.1/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://250.1.2.3/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://255.255.255.255/img.png").isEmpty());
+        for (final String url : new String[]{
+                "https://127.0.0.1/x", "http://10.0.0.5/img.png", "https://192.168.1.10/img.png",
+                "https://172.16.0.1/img.png", "http://169.254.169.254/latest/meta-data", "https://100.64.0.1/img.png",
+                "https://0.0.0.1/x", "https://[::1]/img.png", "https://[fc00::1]/img.png",
+                "https://[::7f00:1]/img.png", "https://[::127.0.0.1]/img.png",
+                "https://[::ffff:127.0.0.1]/img.png", "https://[::ffff:7f00:1]/img.png",
+                "https://[::ffff:10.0.0.1]/img.png",
+                // IPv4-translated literals (RFC 6052) textually carry the private v4 address
+                // behind a ::ffff:0: prefix that used to pass the whole guard.
+                "https://[::ffff:0:127.0.0.1]/img.png", "https://[::ffff:0:7f00:1]/img.png",
+                "https://[::ffff:0:10.0.0.1]/img.png", "https://[::ffff:0:a00:1]/img.png",
+                // 240.0.0.0/4 and the limited broadcast address are reserved, not public.
+                "https://240.0.0.1/img.png", "https://250.1.2.3/img.png", "https://255.255.255.255/img.png"}) {
+            assertTrue(PublicHttpUrl.httpsTarget(url).isEmpty(), url);
+        }
     }
 
     @Test
     void rejectsNonStandardPortsAndUserInfo() {
-        assertTrue(PublicHttpUrl.httpsTarget("https://example.com:8080/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://user:pass@example.com/img.png").isEmpty());
+        for (final String url : new String[]{
+                "https://example.com:8080/img.png", "https://user:pass@example.com/img.png"}) {
+            assertTrue(PublicHttpUrl.httpsTarget(url).isEmpty(), url);
+        }
     }
 
     @Test
@@ -103,9 +94,11 @@ class PublicHttpUrlTest {
         // The pinned-connect path cannot set SNI for a literal, so a literal URL used to
         // connect and then fail with an unchecked error, abandoning the socket. Refuse the
         // shape instead — public or private.
-        assertTrue(PublicHttpUrl.httpsTarget("https://[2606:4700:4700::1111]/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[2001:4860:4860::8888]:443/img.png").isEmpty());
-        assertTrue(PublicHttpUrl.httpsTarget("https://[::1]/x").isEmpty());
+        for (final String url : new String[]{
+                "https://[2606:4700:4700::1111]/img.png", "https://[2001:4860:4860::8888]:443/img.png",
+                "https://[::1]/x"}) {
+            assertTrue(PublicHttpUrl.httpsTarget(url).isEmpty(), url);
+        }
     }
 
     @Test
@@ -116,26 +109,14 @@ class PublicHttpUrlTest {
     }
 
     @Test
-    void classifiesReservedAddressesWithoutDns() throws UnknownHostException {
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("127.0.0.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("10.1.2.3")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("192.168.0.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("172.31.255.255")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("169.254.169.254")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("100.64.1.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("0.0.0.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("0.255.255.254")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("fc00::1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::7f00:1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::a00:1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::ffff:127.0.0.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::ffff:10.0.0.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::ffff:0:127.0.0.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::ffff:0:7f00:1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::ffff:0:a00:1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("240.0.0.1")));
-        assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("255.255.255.255")));
+    void classifiesReservedAddressesWithoutDns() throws java.net.UnknownHostException {
+        for (final String ip : new String[]{
+                "127.0.0.1", "10.1.2.3", "192.168.0.1", "172.31.255.255", "169.254.169.254",
+                "100.64.1.1", "0.0.0.1", "0.255.255.254", "::1", "fc00::1", "::7f00:1", "::a00:1",
+                "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::ffff:0:127.0.0.1", "::ffff:0:7f00:1",
+                "::ffff:0:a00:1", "240.0.0.1", "255.255.255.255"}) {
+            assertTrue(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName(ip)), ip);
+        }
         final InetAddress mappedPublic = InetAddress.getByName("::ffff:8.8.8.8");
         if (mappedPublic instanceof Inet6Address inet6Address) {
             assertTrue(PublicHttpUrl.isIpv4EmbeddedAddress(inet6Address));
@@ -144,15 +125,14 @@ class PublicHttpUrlTest {
         if (compatiblePublic instanceof Inet6Address inet6Address) {
             assertTrue(PublicHttpUrl.isIpv4EmbeddedAddress(inet6Address));
         }
-        assertFalse(PublicHttpUrl.isDisallowedAddress(compatiblePublic));
-        assertFalse(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("8.8.8.8")));
-        assertFalse(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("1.1.1.1")));
-        assertFalse(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("172.32.0.0")));
-        assertFalse(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("100.128.0.0")));
-        assertFalse(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("2606:4700:4700::1111")));
-        // A translated literal that embeds a public address still resolves, so the
-        // normalization does not refuse the whole prefix.
-        assertFalse(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName("::ffff:0:808:808")));
+        for (final String ip : new String[]{
+                "::808:808", "8.8.8.8", "1.1.1.1", "172.32.0.0", "100.128.0.0",
+                "2606:4700:4700::1111",
+                // A translated literal that embeds a public address still resolves, so the
+                // normalization does not refuse the whole prefix.
+                "::ffff:0:808:808"}) {
+            assertFalse(PublicHttpUrl.isDisallowedAddress(InetAddress.getByName(ip)), ip);
+        }
     }
 
     @Test

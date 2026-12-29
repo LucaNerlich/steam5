@@ -4,6 +4,7 @@ import React, {useEffect, useId, useRef, useState} from "react";
 import {SmileyIcon} from "@phosphor-icons/react/ssr";
 import {startSteamLogin} from "@/lib/steamLogin";
 import {focusWithinElement} from "@/lib/focusGuards";
+import {useDismissOnOutsideClick} from "@/lib/hooks/useDismissOnOutsideClick";
 import {
     REACTION_EMOJI,
     REACTION_LABELS,
@@ -17,9 +18,6 @@ import "@/styles/components/dayComments.css";
 /**
  * Formats resolved reactor names for a tooltip, including an overflow count when needed.
  *
- * @param count - Total number of reactors
- * @param reactors - Resolved reactor names to display
- * @returns A formatted list of reactor names, or `undefined` when no names are available
  */
 function reactorTooltip(count: number, reactors: string[]): string | undefined {
     if (reactors.length === 0) return undefined;
@@ -34,7 +32,6 @@ function reactorTooltip(count: number, reactors: string[]): string | undefined {
  * Read-only mode displays reaction counts and reactor tooltips without interactive controls.
  * Unauthenticated users are directed to Steam login when they attempt to react.
  *
- * @param props - Comment reaction data and display, authentication, refresh, and picker-state options.
  */
 export default function ReactionBar(props: {
     commentId: number;
@@ -90,36 +87,12 @@ export default function ReactionBar(props: {
         })
         .filter((row): row is {type: ReactionType; count: number; active: boolean; reactors: string[]} => row !== null);
 
-    useEffect(() => {
-        if (!open) return;
-
-        const onPointerDown = (event: MouseEvent | TouchEvent) => {
-            const target = event.target as Node | null;
-            if (rootRef.current && target && !rootRef.current.contains(target)) {
-                onPickerOpenChangeRef.current?.(false);
-            }
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-                onPickerOpenChangeRef.current?.(false);
-                // The options unmount with the picker; without this, focus falls to <body>
-                // and the next Tab restarts from the top of the page. Guarded so Escape
-                // pressed anywhere else on the page (e.g. the composer) can't yank focus.
-                if (focusWithinElement(rootRef.current, document.activeElement)) {
-                    triggerRef.current?.focus();
-                }
-            }
-        };
-
-        document.addEventListener("mousedown", onPointerDown);
-        document.addEventListener("touchstart", onPointerDown, {passive: true});
-        document.addEventListener("keydown", onKeyDown);
-        return () => {
-            document.removeEventListener("mousedown", onPointerDown);
-            document.removeEventListener("touchstart", onPointerDown);
-            document.removeEventListener("keydown", onKeyDown);
-        };
-    }, [open]);
+    useDismissOnOutsideClick({
+        active: open,
+        onDismiss: () => onPickerOpenChangeRef.current?.(false),
+        rootRef,
+        returnFocusRef: triggerRef,
+    });
 
     // Captured before the request: the focused option and the trigger are both disabled
     // while pending, which moves focus to <body> and makes a later focus() a no-op.
@@ -148,11 +121,7 @@ export default function ReactionBar(props: {
             // The picker stays open on failure, so a later close is not this restore's business.
             restoreFocusOnClose.current = false;
             const message = e instanceof Error ? e.message : "";
-            if (
-                message === "unauthorized"
-                || message === "unauthenticated"
-                || message === "Unauthorized"
-            ) {
+            if (message === "unauthorized") {
                 onUnauthorized?.();
             } else {
                 // A rejected toggle (429 rate limit, 5xx) must not look like a successful

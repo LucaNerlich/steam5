@@ -1,95 +1,40 @@
 "use client";
 
-import React, {useRef, useState} from "react";
-import useSWR from "swr";
+import React from "react";
 import "@/styles/components/reviewShareControls.css";
-import {scoreForRound} from "@/lib/scoring";
 import {ExportIcon} from "@phosphor-icons/react/ssr";
-import type {RoundResult, StoredDay} from "@/lib/storage";
-import useStoredDay from "@/components/round/useStoredDay";
+import type {CommentGameRef} from "@/lib/comments";
+import type {RoundResult} from "@/lib/storage";
+import {useCopyFeedback} from "@/lib/hooks/useCopyFeedback";
+import {scoreDay} from "@/components/RoundSummary";
 
 export default function ShareControls(props: {
     buckets: string[];
     gameDate: string;
     totalRounds: number;
-    latestRound: number;
-    latest: {
-        appId: number;
-        pickName?: string;
-        selectedLabel: string;
-        actualBucket: string;
-        totalReviews: number;
-        correct: boolean
-    },
-    // Optional: an authoritative, pick-validated map from the round page. When present it
-    // replaces localStorage as the completion source (no stale-key top-ups).
-    results?: Record<number, RoundResult>,
+    results: Record<number, RoundResult>;
+    games?: CommentGameRef[];
 }) {
-    const {buckets, gameDate, totalRounds, latestRound, latest, results} = props;
-    const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
-    const resetTimer = useRef<number | null>(null);
+    const {buckets, gameDate, totalRounds, results, games} = props;
+    const {copyState, showCopyState} = useCopyFeedback({copied: 1500, failed: 4000});
+    if (Object.keys(results).length < totalRounds) return null;
 
-    const namesFetchUrl = `/api/review-game/day/summary/${encodeURIComponent(gameDate)}`;
+    const namesById: Record<number, string> = {};
+    for (const game of games ?? []) namesById[game.appId] = game.name;
 
-    const {data: namesData, isLoading: namesLoading} = useSWR(namesFetchUrl, (url: string) =>
-        fetch(url, {cache: 'no-store'}).then(r => {
-            if (!r.ok) return null;
-            return r.json();
-        }), {revalidateOnFocus: false});
-
-    const appNamesById = (() => {
-        const map: Record<number, string> = {};
-        if (!namesData) return map;
-        if (Array.isArray(namesData)) {
-            for (const p of namesData as Array<{ appId: number; name?: string }>) {
-                if (p && typeof p.appId === 'number' && p.name) map[p.appId] = p.name;
-            }
-        } else if (namesData.picks && Array.isArray(namesData.picks)) {
-            for (const p of namesData.picks as Array<{ appId: number; name?: string }>) {
-                if (p && typeof p.appId === 'number' && p.name) map[p.appId] = p.name;
-            }
-        }
-        return map;
-    })();
-
-    const stored = useStoredDay(gameDate);
-    // An authoritative, pick-validated map replaces localStorage as the completion source.
-    const data: StoredDay | null = results !== undefined
-        ? {totalRounds, results}
-        : stored;
-
-    const indices = new Set<number>(
-        data?.results ? Object.keys(data.results).map(n => parseInt(n, 10)) : []
-    );
-    // An authoritative map already contains the current round only when it is valid for
-    // today's pick; adding the index unconditionally would resurrect a stale result.
-    if (!results) indices.add(latestRound);
-    const isComplete = Boolean(data?.results) && indices.size >= totalRounds;
-
-    // Only allow sharing after finishing all rounds (regardless of auth state)
-    if (!isComplete) return null;
-
-    function buildShareText(): string | null {
+    function buildShareText(): string {
         const lines: string[] = [];
         const title = `Steam5 | Review Game — ${gameDate}`;
         lines.push(title);
-        let total = 0;
-        const bars: string[] = [];
         lines.push('');
 
-        if (!isComplete) return null;
-
-        for (let i = 1; i <= totalRounds; i++) {
-            const r = i === latestRound ? latest : data!.results[i];
-            if (!r) continue;
-            const {bar, points} = scoreForRound(buckets, r.selectedLabel, r.actualBucket);
-            total += points;
-            bars.push(bar);
-            const displayName = r.pickName || appNamesById[r.appId] || ('App ' + r.appId);
-            lines.push(`${bar} | ${i}: ${displayName}`);
+        const {rows, total} = scoreDay(buckets, results, totalRounds);
+        for (const {index, result, bar} of rows) {
+            const displayName = result.pickName || namesById[result.appId] || ('App ' + result.appId);
+            lines.push(`${bar} | ${index}: ${displayName}`);
         }
 
-        if (bars.length > 0) {
+        if (rows.length > 0) {
             const maxTotal = 5 * totalRounds;
             lines.push('');
             lines.push(`${total}/${maxTotal} Points`);
@@ -103,17 +48,7 @@ export default function ShareControls(props: {
     }
 
     async function copyToClipboard() {
-        if (namesLoading) return; // ensure names were fetched at least once
-
         const text = buildShareText();
-        if (!text) return;
-
-        const showCopyState = (next: 'copied' | 'failed') => {
-            setCopyState(next);
-            if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
-            // The failure message stays a little longer than the success confirmation.
-            resetTimer.current = window.setTimeout(() => setCopyState('idle'), next === 'failed' ? 4000 : 1500);
-        };
 
         const copyWithTextarea = () => {
             try {
@@ -159,9 +94,7 @@ export default function ShareControls(props: {
             <button
                 type="button"
                 className="btn-success"
-                disabled={namesLoading}
                 onClick={copyToClipboard}
-                title={namesLoading ? 'Preparing…' : undefined}
                 data-umami-event="share-results">Share Results <ExportIcon size={28}/>
             </button>
             <span
@@ -173,5 +106,3 @@ export default function ShareControls(props: {
         </div>
     );
 }
-
-

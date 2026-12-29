@@ -11,47 +11,22 @@ afterEach(() => {
 });
 
 describe('GET achievements timeframe', () => {
-    it('passes monthly through with the backend 1h TTL', async () => {
+    it.each([
+        ['passes monthly through with the backend 1h TTL', 'monthly', 'monthly', 3600],
+        ['maps the backend today alias to daily', 'today', 'daily', 300],
+        ['lowercases a case variant', 'DAILY', 'daily', undefined],
+        ['normalizes an unknown timeframe to all-time instead of minting a 24h key', 'not-a-timeframe', 'all', 86400],
+    ])('%s', async (_name, input, timeframe, revalidate) => {
         const fetchMock = vi.fn(async () => NextResponse.json([]));
         vi.stubGlobal('fetch', fetchMock);
 
-        await GET(req('monthly'));
-
-        const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-        expect(url).toContain('timeframe=monthly');
-        expect((init.next as {revalidate: number}).revalidate).toBe(3600);
-    });
-
-    it('maps the backend today alias to daily', async () => {
-        const fetchMock = vi.fn(async () => NextResponse.json([]));
-        vi.stubGlobal('fetch', fetchMock);
-
-        await GET(req('today'));
-
-        const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-        expect(url).toContain('timeframe=daily');
-        expect((init.next as {revalidate: number}).revalidate).toBe(300);
-    });
-
-    it('lowercases a case variant', async () => {
-        const fetchMock = vi.fn(async () => NextResponse.json([]));
-        vi.stubGlobal('fetch', fetchMock);
-
-        await GET(req('DAILY'));
-
-        const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-        expect(url).toContain('timeframe=daily');
-    });
-
-    it('normalizes an unknown timeframe to all-time instead of minting a 24h key', async () => {
-        const fetchMock = vi.fn(async () => NextResponse.json([]));
-        vi.stubGlobal('fetch', fetchMock);
-
-        const res = await GET(req('not-a-timeframe'));
+        const res = await GET(req(input));
 
         expect(res.status).toBe(200);
         const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-        expect(url).toContain('timeframe=all');
-        expect((init.next as {revalidate: number}).revalidate).toBe(86400);
+        expect(url).toContain(`timeframe=${timeframe}`);
+        if (revalidate !== undefined) {
+            expect((init.next as {revalidate: number}).revalidate).toBe(revalidate);
+        }
     });
 });

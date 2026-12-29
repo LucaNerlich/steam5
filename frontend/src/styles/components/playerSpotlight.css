@@ -14,7 +14,8 @@
     border-color: color-mix(in srgb, var(--color-success) 40%, var(--color-border));
 }
 
-.player-spotlight--hot-streak {
+.player-spotlight--hot-streak,
+.player-spotlight--top-comment {
     border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
 }
 
@@ -36,10 +37,6 @@
 
 .player-spotlight--most-improved {
     border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-border));
-}
-
-.player-spotlight--top-comment {
-    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
 }
 
 .player-spotlight__eyebrow {

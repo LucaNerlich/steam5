@@ -22,7 +22,7 @@ import java.util.List;
 
 @Slf4j
 @Service
-public class SteamAppListFetcher implements Fetcher {
+public class SteamAppListFetcher {
 
     /** steam_app_index.name is varchar(255); Steam's store names are not length-bounded. */
     private static final int MAX_NAME_LENGTH = 255;
@@ -48,7 +48,6 @@ public class SteamAppListFetcher implements Fetcher {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Override
     public void ingest() throws IOException {
         AppIndexBatchIngest.requireApiKey(properties);
 

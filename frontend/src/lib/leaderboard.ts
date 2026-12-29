@@ -3,9 +3,8 @@
  * Used in Next.js server components to pre-fetch data with ISR caching.
  */
 
-import {BACKEND_ORIGIN, fetchBackendJson} from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 import type {UserAchievement} from "@/lib/achievements";
-export {BACKEND_ORIGIN};
 
 /** One row of /api/leaderboard/*; the shape LeaderboardTable renders. */
 export type LeaderEntry = {
@@ -28,9 +27,6 @@ export type AchievementTimeframe = "daily" | "weekly" | "season" | "all";
 
 /**
  * Fetch leaderboard ranking data from the backend
- * @param endpoint - The leaderboard endpoint path (e.g. "today", "weekly?floating=true", "season")
- * @param revalidate - Next.js ISR revalidation interval in seconds
- * @returns The parsed JSON data, or null on failure
  */
 export async function fetchLeaderboardData(
   endpoint: string,
@@ -40,18 +36,11 @@ export async function fetchLeaderboardData(
   return data;
 }
 
-/** Shape returned by fetchAchievements */
-export type AchievementsResult = {
-  data: UserAchievement[];
-};
-
 /**
  * SWR fetcher for the leaderboard-style endpoints: unwraps `{data, refreshedAt}`, relays the
  * backend's freshness header, and throws on a non-ok response (so SWR keeps the previous data
  * and reports the error instead of rendering an empty table).
  *
- * @param url - the route to fetch
- * @returns the payload and the `X-Leaderboard-Refreshed-At` value when the backend sent one
  */
 export async function fetchRefreshedJson<T>(url: string): Promise<{data: T; refreshedAt: string | null}> {
     const response = await fetch(url, {
@@ -65,19 +54,16 @@ export async function fetchRefreshedJson<T>(url: string): Promise<{data: T; refr
 
 /**
  * Fetch user achievements for a given timeframe
- * @param timeframe - The achievement timeframe query parameter
- * @param revalidate - Next.js ISR revalidation interval in seconds
- * @returns An object with the achievements data
  */
 export async function fetchAchievements(
   timeframe: AchievementTimeframe,
   revalidate: number
-): Promise<AchievementsResult> {
+): Promise<UserAchievement[]> {
   const {data} = await fetchBackendJson<UserAchievement[]>(
     `/api/stats/users/achievements?timeframe=${timeframe}`,
     {revalidate},
   );
-  return {data: data ?? []};
+  return data ?? [];
 }
 
 /**
@@ -88,10 +74,10 @@ export async function fetchLeaderboardPageData(
   endpoint: string,
   timeframe: AchievementTimeframe,
   revalidate: number
-): Promise<[LeaderEntry[] | null, AchievementsResult]> {
+): Promise<[LeaderEntry[] | null, {data: UserAchievement[]}]> {
   return Promise.all([
     fetchLeaderboardData(endpoint, revalidate),
-    fetchAchievements(timeframe, revalidate),
+    fetchAchievements(timeframe, revalidate).then(data => ({data})),
   ]);
 }
 

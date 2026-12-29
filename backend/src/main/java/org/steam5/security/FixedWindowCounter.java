@@ -1,5 +1,6 @@
 package org.steam5.security;
 
+import lombok.RequiredArgsConstructor;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 
@@ -15,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * limiters — uses this one type, so the window policy, the memory bound and the count-then-compare
  * idiom cannot drift between them.</p>
  */
+@RequiredArgsConstructor
 public class FixedWindowCounter {
 
     /** Window length in seconds, anchored at the key's first request. */
@@ -33,9 +35,6 @@ public class FixedWindowCounter {
     /**
      * @param limitPerWindow how many requests a single key may make per window
      */
-    public FixedWindowCounter(final int limitPerWindow) {
-        this.limit = limitPerWindow;
-    }
 
     /**
      * Counts one request for {@code key}.

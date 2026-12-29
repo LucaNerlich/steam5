@@ -36,9 +36,6 @@ public class WsTicketService {
     /**
      * Creates a short-lived WebSocket authentication ticket bound to a Steam ID and scope.
      *
-     * @param steamId  the Steam ID associated with the ticket
-     * @param scopeKey the scope authorized by the ticket
-     * @return the generated authentication ticket
      */
     public String issueTicket(final String steamId, final String scopeKey) {
         final String ticket = UUID.randomUUID().toString();
@@ -49,8 +46,6 @@ public class WsTicketService {
     /**
      * Validates and consumes a WebSocket authentication ticket for the requested scope.
      *
-     * @param ticket   the ticket to validate
-     * @param scopeKey the scope associated with the request
      * @return the ticket owner's Steam ID if the ticket matches the scope, or {@code null} if it is invalid, expired, or already consumed
      */
     public String validateTicket(final String ticket, final String scopeKey) {

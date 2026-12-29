@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.steam5.domain.Guess;
 import org.steam5.domain.GuessStats;
+import org.steam5.domain.LeaderboardType;
 import org.steam5.domain.User;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.LeaderboardMvRepository;
@@ -48,45 +49,22 @@ public class LeaderboardService {
     }
 
     /**
-     * Builds the all-time leaderboard from the {@code mv_leaderboard_all_time} materialized
-     * view (see backend/src/main/resources/db/mv-leaderboard-all-time.sql), overlaying each
-     * player's current streak from the live guesses table.
-     *
-     * @param today the date used to calculate current streaks
-     * @return leaderboard entries in the order provided by the materialized view (total points descending)
+     * Builds a materialized-view-backed leaderboard (all-time, rolling weekly, or season),
+     * overlaying each player's current streak from the live guesses table.
      */
-    public List<LeaderEntry> buildAllTimeLeaderboard(final LocalDate today) {
-        return buildFromMv(leaderboardMvRepository.findAllTime(), today);
-    }
-
-    /**
-     * Builds the rolling 7-day ("floating") leaderboard from {@code mv_leaderboard_weekly}.
-     * The non-floating (previous full Monday-Sunday week) variant is not backed by this view
-     * and continues to be computed live in {@code LeaderboardController#weekly}.
-     * See backend/src/main/resources/db/mv-leaderboard-weekly.sql for the window definition.
-     *
-     * @param today the date used to calculate current streaks
-     */
-    public List<LeaderEntry> buildWeeklyLeaderboard(final LocalDate today) {
-        return buildFromMv(leaderboardMvRepository.findWeekly(), today);
-    }
-
-    /**
-     * Builds the current-season leaderboard from {@code mv_leaderboard_season}, which scopes
-     * itself — as of its last refresh, not at read time — to whichever season row contains
-     * (now() AT TIME ZONE 'UTC')::date, i.e. the current UTC date at refresh time (not the
-     * database session's CURRENT_DATE). See backend/src/main/resources/db/mv-leaderboard-season.sql.
-     *
-     * @param asOfDate the date used to calculate current streaks (the earlier of "today" and
-     *                 the season's end date, matching the season endpoint's existing behavior)
-     */
-    public List<LeaderEntry> buildSeasonLeaderboard(final LocalDate asOfDate) {
-        return buildFromMv(leaderboardMvRepository.findSeason(), asOfDate);
+    public List<LeaderEntry> buildLeaderboard(final LeaderboardType type, final LocalDate asOfDate) {
+        final List<LeaderboardMvRepository.LeaderboardMvRow> rows = switch (type) {
+            case ALL_TIME -> leaderboardMvRepository.findAllTime();
+            case WEEKLY -> leaderboardMvRepository.findWeekly();
+            case SEASON -> leaderboardMvRepository.findSeason();
+            default -> throw new IllegalArgumentException("Unsupported leaderboard type: " + type);
+        };
+        return buildFromMv(rows, asOfDate);
     }
 
     /**
      * Shared assembly step for the three materialized-view-backed leaderboards: overlays each
-     * row's current streak (computed live from {@code findCurrentStreaks}) onto the
+     * row's current streak (computed live from {@code findPlayerStreakStats}) onto the
      * pre-aggregated MV columns. Row order (total points descending) comes from the MV query.
      */
     private List<LeaderEntry> buildFromMv(final List<LeaderboardMvRepository.LeaderboardMvRow> rows, final LocalDate asOfDate) {
@@ -129,18 +107,14 @@ public class LeaderboardService {
      * are absent from the returned map, so callers should default to 0.
      */
     private Map<String, Integer> currentStreaks(final List<String> steamIds, final LocalDate asOfDate) {
-        return guessRepository.findCurrentStreaks(steamIds, asOfDate).stream()
-                .collect(Collectors.toMap(GuessRepository.UserStreakRow::getSteamId,
-                        GuessRepository.UserStreakRow::getCurrentStreak));
+        return guessRepository.findPlayerStreakStats(steamIds, asOfDate).stream()
+                .collect(Collectors.toMap(GuessRepository.PlayerStreakRow::getSteamId,
+                        GuessRepository.PlayerStreakRow::getCurrentStreak));
     }
 
     /**
      * Builds a leaderboard entry from a user's guesses and activity dates.
      *
-     * @param entry      the user's Steam ID and guesses
-     * @param usersById  user profiles keyed by Steam ID
-     * @param streakById current streaks keyed by Steam ID
-     * @return the computed leaderboard entry
      */
     private LeaderEntry buildEntry(final Map.Entry<String, List<Guess>> entry,
                                     final Map<String, User> usersById,
@@ -158,7 +132,6 @@ public class LeaderboardService {
      *
      * @param steamId the user's Steam ID, used as the persona name when no name is available
      * @param user the user's profile data, if available
-     * @return a leaderboard entry containing the supplied statistics and profile details
      */
     private LeaderEntry getLeaderEntry(final String steamId, final long totalPoints, final long rounds, final long hits, final long flops, final long tooHigh, final long tooLow, final double avgPoints, final int streak, final User user) {
         final String personaName = user != null ? user.displayName() : steamId;

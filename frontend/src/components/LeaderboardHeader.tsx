@@ -14,7 +14,7 @@ export default function LeaderboardHeader() {
 
     return (
         <>
-            <h2>{copy.title}</h2>
+            <h2>{copy.label}</h2>
             <p className="text-muted">{copy.subline}</p>
         </>
     );

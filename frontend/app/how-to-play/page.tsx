@@ -1,42 +1,28 @@
-import type {Metadata} from "next";
 import Link from "next/link";
-import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS } from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 import {ACHIEVEMENT_LABELS, ACHIEVEMENT_TITLES, ACHIEVEMENT_ICONS} from "@/lib/achievements";
 import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
+import {pageMetadata} from "@/lib/seo";
 import type {BucketsResponse} from "@/types/review-game";
 import {Routes} from "../routes";
 import "@/styles/components/reviewRules.css";
 import "@/styles/components/howToPlay.css";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
     title: "How to Play",
     description: "Learn how Steam5 works: guessing review buckets, scoring, streaks, achievements, and the Player Spotlight.",
-    alternates: {canonical: "/how-to-play"},
+    path: "/how-to-play",
     robots: {index: true, follow: true},
-    openGraph: {
-        title: 'How to Play',
-        description: 'Learn how Steam5 works: guessing review buckets, scoring, streaks, achievements, and the Player Spotlight.',
-        url: '/how-to-play',
-        images: ['/og'],
-    },
-};
+    twitter: false,
+});
 
 type Buckets = { labels: string[]; titles: string[] };
 
 async function loadBuckets(): Promise<Buckets> {
-    try {
-        const res = await fetch(`${backend}/api/review-game/buckets`, {
-            next: {revalidate: 3600},
-            headers: {"accept": "application/json"},
-            signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-        });
-        if (!res.ok) return {labels: [], titles: []};
-        const data: BucketsResponse = await res.json();
-        if (Array.isArray(data)) return {labels: data, titles: []};
-        return {labels: data.buckets ?? [], titles: data.bucketTitles ?? []};
-    } catch {
-        return {labels: [], titles: []};
-    }
+    const {data} = await fetchBackendJson<BucketsResponse>("/api/review-game/buckets", {revalidate: 3600});
+    if (!data) return {labels: [], titles: []};
+    if (Array.isArray(data)) return {labels: data, titles: []};
+    return {labels: data.buckets ?? [], titles: data.bucketTitles ?? []};
 }
 
 const SPOTLIGHT_TIERS: { type: InsightType; name: string; description: string }[] = [

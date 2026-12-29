@@ -6,6 +6,7 @@ import RoundResultActions from "@/components/RoundResultActions";
 import ShareControls from "@/components/ShareControls";
 import RoundSummary from "@/components/RoundSummary";
 import {startSteamLogin} from "@/lib/steamLogin";
+import type {CommentGameRef} from "@/lib/comments";
 import type {GuessResponse} from "@/types/review-game";
 import type {RoundResult} from "@/lib/storage";
 
@@ -22,10 +23,9 @@ type RoundResultSectionProps = {
     canShowShare: boolean;
     gameDate: string;
     totalRounds: number;
-    latestRound: number;
-    latest: RoundResult;
-    /** Full per-round results when available (server-provided); else undefined. */
-    shareResults?: Record<number, RoundResult>;
+    games?: CommentGameRef[];
+    /** Pick-validated per-round results for today's games. */
+    shareResults: Record<number, RoundResult>;
     signedIn: boolean | null;
     /** True when the session was lost mid-round (result did not count). */
     signedOutDuringPlay: boolean;
@@ -46,8 +46,7 @@ export default function RoundResultSection({
                                                canShowShare,
                                                gameDate,
                                                totalRounds,
-                                               latestRound,
-                                               latest,
+                                               games,
                                                shareResults,
                                                signedIn,
                                                signedOutDuringPlay
@@ -71,28 +70,17 @@ export default function RoundResultSection({
                             buckets={buckets}
                             gameDate={gameDate}
                             totalRounds={totalRounds}
-                            latestRound={latestRound}
-                            latest={latest}
+                            games={games}
                             results={shareResults}
                         />
                         <RoundSummary
                             buckets={buckets}
-                            gameDate={gameDate}
                             totalRounds={totalRounds}
-                            latestRound={latestRound}
-                            latest={latest}
                             results={shareResults}
                         />
-                        {signedOutDuringPlay ? (
+                        {(signedOutDuringPlay || signedIn === false) && (
                             <p className="text-muted review-round__signin-nudge">
-                                You&apos;ve been signed out, so this result wasn&apos;t saved.{" "}
-                                <button type="button" className="btn-link" onClick={() => {
-                                    startSteamLogin();
-                                }}>Sign in with Steam</button>
-                                &nbsp;to save your results, track streaks, and appear on the leaderboard.
-                            </p>
-                        ) : signedIn === false && (
-                            <p className="text-muted review-round__signin-nudge">
+                                {signedOutDuringPlay && "You've been signed out, so this result wasn't saved. "}
                                 <button type="button" className="btn-link" onClick={() => {
                                     startSteamLogin();
                                 }}>Sign in with Steam</button>

@@ -1,17 +1,12 @@
-import type {Metadata} from "next";
+import {pageMetadata} from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
     title: "Imprint",
     description: "Legal information and ownership details for Steam5.org.",
-    alternates: {canonical: "/imprint"},
-    robots: { index: false, follow: true },
-    openGraph: {
-        title: 'Imprint',
-        description: 'Legal information and ownership details for Steam5.org.',
-        url: '/imprint',
-        images: ['/og'],
-    },
-};
+    path: "/imprint",
+    robots: {index: false, follow: true},
+    twitter: false,
+});
 
 export default function ImprintPage() {
     return (

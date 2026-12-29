@@ -176,7 +176,9 @@
     color: var(--color-text);
 }
 
-.season-card__player:hover .season-card__name {
+.season-card__player:hover .season-card__name,
+.season-card__title-link:hover,
+.season-card__link:hover {
     text-decoration: underline;
 }
 
@@ -212,10 +214,6 @@
     text-decoration: none;
 }
 
-.season-card__title-link:hover {
-    text-decoration: underline;
-}
-
 .season-card__footer {
     margin-top: auto;
 }
@@ -227,10 +225,6 @@
     font-weight: 600;
     text-decoration: none;
     color: var(--color-primary);
-}
-
-.season-card__link:hover {
-    text-decoration: underline;
 }
 
 

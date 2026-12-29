@@ -18,11 +18,11 @@ public class SteamUserService {
     private final SteamUserProfileWriter profileWriter;
     private final SteamHttpClient steamHttpClient;
     private final SteamAppsConfig steamAppsConfig;
-    // Fix #10: inject the Spring-managed ObjectMapper so it inherits all registered
+    // inject the Spring-managed ObjectMapper so it inherits all registered
     // modules (Java Time, etc.) rather than using a bare new ObjectMapper() instance.
     private final ObjectMapper objectMapper;
 
-    // Fix #11: run the Steam API call asynchronously so profile enrichment no longer
+    // run the Steam API call asynchronously so profile enrichment no longer
     // blocks the login response.
     //
     // No @Transactional here on purpose: the HTTP client retries with backoff at a 120 s

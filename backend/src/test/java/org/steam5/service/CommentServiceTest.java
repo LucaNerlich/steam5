@@ -17,6 +17,7 @@ import org.steam5.repository.CommentRepository;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.ReviewGamePickRepository;
 import org.steam5.repository.UserRepository;
+import org.steam5.testsupport.Projections;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -61,6 +62,18 @@ class CommentServiceTest {
         );
     }
 
+    private void assertDayNotComplete(List<ReviewGamePick> picks, List<Guess> guesses) {
+        when(pickRepository.findByPickDate(day)).thenReturn(picks);
+        if (guesses != null) {
+            when(guessRepository.findAllForDay("u1", day)).thenReturn(guesses);
+        }
+        ReviewGameException ex = assertThrows(ReviewGameException.class,
+                () -> service.createComment("u1", day, "nice day"));
+        assertEquals(400, ex.getStatusCode());
+        assertEquals("day_not_complete", ex.getMessage());
+        verify(commentRepository, never()).save(any());
+    }
+
     @Test
     void createComment_throwsWhenNotCurrentGameDay() {
         LocalDate past = day.minusDays(2);
@@ -76,49 +89,20 @@ class CommentServiceTest {
 
     @Test
     void createComment_throwsWhenDayIncomplete() {
-        when(pickRepository.findByPickDate(day)).thenReturn(List.of(
-                pick(1L, 10L), pick(2L, 20L)
-        ));
-        when(guessRepository.findAllForDay("u1", day)).thenReturn(List.of(
-                guess(1L, 1, 10L)
-        ));
-
-        ReviewGameException ex = assertThrows(ReviewGameException.class,
-                () -> service.createComment("u1", day, "nice day"));
-
-        assertEquals(400, ex.getStatusCode());
-        assertEquals("day_not_complete", ex.getMessage());
-        verify(commentRepository, never()).save(any());
+        assertDayNotComplete(List.of(pick(1L, 10L), pick(2L, 20L)), List.of(guess(1L, 1, 10L)));
         verify(cacheEvictor, never()).evictCommentsForDay(any());
     }
 
     @Test
     void createComment_throwsWhenGuessesDoNotMatchCurrentPicks() {
-        when(pickRepository.findByPickDate(day)).thenReturn(List.of(
-                pick(1L, 10L), pick(2L, 20L)
-        ));
         // Two guesses, but for stale/other app IDs — must not count as complete.
-        when(guessRepository.findAllForDay("u1", day)).thenReturn(List.of(
-                guess(1L, 1, 99L), guess(2L, 2, 98L)
-        ));
-
-        ReviewGameException ex = assertThrows(ReviewGameException.class,
-                () -> service.createComment("u1", day, "nice day"));
-
-        assertEquals(400, ex.getStatusCode());
-        assertEquals("day_not_complete", ex.getMessage());
-        verify(commentRepository, never()).save(any());
+        assertDayNotComplete(List.of(pick(1L, 10L), pick(2L, 20L)),
+                List.of(guess(1L, 1, 99L), guess(2L, 2, 98L)));
     }
 
     @Test
     void createComment_throwsWhenNoPicksExist() {
-        when(pickRepository.findByPickDate(day)).thenReturn(List.of());
-
-        ReviewGameException ex = assertThrows(ReviewGameException.class,
-                () -> service.createComment("u1", day, "hello"));
-
-        assertEquals(400, ex.getStatusCode());
-        assertEquals("day_not_complete", ex.getMessage());
+        assertDayNotComplete(List.of(), null);
         verify(guessRepository, never()).findAllForDay(any(), any());
     }
 
@@ -146,10 +130,14 @@ class CommentServiceTest {
         verify(cacheEvictor).evictCommentsForDay(day);
     }
 
+    private void stubList(Comment... comments) {
+        when(commentRepository.findByGameDateAndArchivedFalseOrderByCreatedAtDesc(eq(day), any(Pageable.class)))
+                .thenReturn(List.of(comments));
+    }
+
     @Test
     void listComments_returnsEmptyWhenNone() {
-        when(commentRepository.findByGameDateAndArchivedFalseOrderByCreatedAtDesc(eq(day), any(Pageable.class)))
-                .thenReturn(List.of());
+        stubList();
 
         assertTrue(service.listComments(day, null).isEmpty());
         verify(commentReactionRepository, never()).countByCommentIds(any());
@@ -158,22 +146,12 @@ class CommentServiceTest {
     @Test
     void listComments_attachesAuthorAndViewerReactions() {
         Comment comment = comment(7L, "u1", "hello");
-        when(commentRepository.findByGameDateAndArchivedFalseOrderByCreatedAtDesc(eq(day), any(Pageable.class)))
-                .thenReturn(List.of(comment));
-
-        CommentReactionRepository.ReactionCountRow countRow = mock(CommentReactionRepository.ReactionCountRow.class);
-        when(countRow.getCommentId()).thenReturn(7L);
-        when(countRow.getReactionType()).thenReturn(ReactionType.THUMBS_UP);
-        when(countRow.getReactionCount()).thenReturn(3L);
-        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of(countRow));
-
-        CommentReaction viewerReaction = new CommentReaction();
-        viewerReaction.setComment(comment);
-        viewerReaction.setSteamId("viewer");
-        viewerReaction.setReactionType(ReactionType.THUMBS_UP);
+        stubList(comment);
+        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of(
+                reactionCount(7L, ReactionType.THUMBS_UP, 3L)));
+        CommentReaction viewerReaction = reaction(null, comment, "viewer", ReactionType.THUMBS_UP);
         when(commentReactionRepository.findByComment_IdInAndSteamId(List.of(7L), "viewer"))
                 .thenReturn(List.of(viewerReaction));
-
         when(userRepository.findAllById(any())).thenReturn(List.of(user("u1", "Alice", "https://a")));
 
         List<CommentService.CommentDto> result = service.listComments(day, "viewer");
@@ -184,10 +162,7 @@ class CommentServiceTest {
         assertEquals("Alice", dto.author().personaName());
         verify(commentReactionRepository).findByComment_IdInAndSteamId(List.of(7L), "viewer");
 
-        CommentService.ReactionDto thumbs = dto.reactions().stream()
-                .filter(r -> r.reactionType().equals("THUMBS_UP"))
-                .findFirst()
-                .orElseThrow();
+        CommentService.ReactionDto thumbs = reactionDto(dto.reactions(), "THUMBS_UP");
         assertEquals(3L, thumbs.count());
         assertTrue(thumbs.reactedByViewer());
     }
@@ -195,26 +170,12 @@ class CommentServiceTest {
     @Test
     void listComments_attachesReactorNames() {
         Comment comment = comment(7L, "u1", "hello");
-        when(commentRepository.findByGameDateAndArchivedFalseOrderByCreatedAtDesc(eq(day), any(Pageable.class)))
-                .thenReturn(List.of(comment));
-
-        CommentReactionRepository.ReactionCountRow countRow = mock(CommentReactionRepository.ReactionCountRow.class);
-        when(countRow.getCommentId()).thenReturn(7L);
-        when(countRow.getReactionType()).thenReturn(ReactionType.THUMBS_UP);
-        when(countRow.getReactionCount()).thenReturn(2L);
-        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of(countRow));
-
-        CommentReaction reactorOne = new CommentReaction();
-        reactorOne.setComment(comment);
-        reactorOne.setSteamId("u2");
-        reactorOne.setReactionType(ReactionType.THUMBS_UP);
-        CommentReaction reactorTwo = new CommentReaction();
-        reactorTwo.setComment(comment);
-        reactorTwo.setSteamId("u3");
-        reactorTwo.setReactionType(ReactionType.THUMBS_UP);
-        when(commentReactionRepository.findTopReactorsByCommentIds(List.of(7L), 5))
-                .thenReturn(List.of(reactorOne, reactorTwo));
-
+        stubList(comment);
+        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of(
+                reactionCount(7L, ReactionType.THUMBS_UP, 2L)));
+        when(commentReactionRepository.findTopReactorsByCommentIds(List.of(7L), 5)).thenReturn(List.of(
+                reaction(null, comment, "u2", ReactionType.THUMBS_UP),
+                reaction(null, comment, "u3", ReactionType.THUMBS_UP)));
         when(userRepository.findAllById(any())).thenReturn(List.of(
                 user("u1", "Alice", "https://a"),
                 user("u2", "Bob", "https://b"),
@@ -223,10 +184,7 @@ class CommentServiceTest {
 
         List<CommentService.CommentDto> result = service.listComments(day, null);
 
-        CommentService.ReactionDto thumbs = result.getFirst().reactions().stream()
-                .filter(r -> r.reactionType().equals("THUMBS_UP"))
-                .findFirst()
-                .orElseThrow();
+        CommentService.ReactionDto thumbs = reactionDto(result.getFirst().reactions(), "THUMBS_UP");
         assertEquals(List.of("Bob", "Carol"), thumbs.reactors());
         verify(userRepository, times(1)).findAllById(any());
     }
@@ -234,24 +192,15 @@ class CommentServiceTest {
     @Test
     void listComments_capsReactorNamesAtMaxReactorsPerType() {
         Comment comment = comment(7L, "u1", "hello");
-        when(commentRepository.findByGameDateAndArchivedFalseOrderByCreatedAtDesc(eq(day), any(Pageable.class)))
-                .thenReturn(List.of(comment));
-
-        CommentReactionRepository.ReactionCountRow countRow = mock(CommentReactionRepository.ReactionCountRow.class);
-        when(countRow.getCommentId()).thenReturn(7L);
-        when(countRow.getReactionType()).thenReturn(ReactionType.THUMBS_UP);
-        when(countRow.getReactionCount()).thenReturn(7L);
-        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of(countRow));
+        stubList(comment);
+        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of(
+                reactionCount(7L, ReactionType.THUMBS_UP, 7L)));
 
         // More reactor rows than MAX_REACTORS_PER_TYPE, in chronological repository order.
         List<String> reactorSteamIds = List.of("u2", "u3", "u4", "u5", "u6", "u7", "u8");
         List<CommentReaction> reactorRows = new ArrayList<>();
         for (String steamId : reactorSteamIds) {
-            CommentReaction reactor = new CommentReaction();
-            reactor.setComment(comment);
-            reactor.setSteamId(steamId);
-            reactor.setReactionType(ReactionType.THUMBS_UP);
-            reactorRows.add(reactor);
+            reactorRows.add(reaction(null, comment, steamId, ReactionType.THUMBS_UP));
         }
         when(commentReactionRepository.findTopReactorsByCommentIds(List.of(7L), 5)).thenReturn(reactorRows);
 
@@ -264,10 +213,7 @@ class CommentServiceTest {
 
         List<CommentService.CommentDto> result = service.listComments(day, null);
 
-        CommentService.ReactionDto thumbs = result.getFirst().reactions().stream()
-                .filter(r -> r.reactionType().equals("THUMBS_UP"))
-                .findFirst()
-                .orElseThrow();
+        CommentService.ReactionDto thumbs = reactionDto(result.getFirst().reactions(), "THUMBS_UP");
         assertEquals(List.of("User2", "User3", "User4", "User5", "User6"), thumbs.reactors());
     }
 
@@ -297,18 +243,23 @@ class CommentServiceTest {
         verify(commentReactionRepository, never()).insertIgnoreConflict(any(), any(), any(), any());
     }
 
+    private void stubToggleLists(long commentId, List<CommentReaction> viewerReactions, List<CommentReaction> topReactors) {
+        when(commentReactionRepository.countByCommentIds(List.of(commentId))).thenReturn(List.of());
+        when(commentReactionRepository.findByComment_IdInAndSteamId(List.of(commentId), "viewer"))
+                .thenReturn(viewerReactions);
+        when(commentReactionRepository.findTopReactorsByCommentIds(List.of(commentId), 5))
+                .thenReturn(topReactors);
+    }
+
     @Test
     void toggleReaction_deletesExistingReaction() {
         Comment comment = comment(7L, "u1", "hello");
-        CommentReaction existing = new CommentReaction(3L, comment, "viewer", ReactionType.LAUGH_CRYING, OffsetDateTime.now());
+        CommentReaction existing = reaction(3L, comment, "viewer", ReactionType.LAUGH_CRYING);
         when(commentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(comment));
         when(commentReactionRepository.findByComment_IdAndSteamIdAndReactionType(
                 7L, "viewer", ReactionType.LAUGH_CRYING)).thenReturn(Optional.of(existing));
-        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of());
-        when(commentReactionRepository.findByComment_IdInAndSteamId(List.of(7L), "viewer")).thenReturn(List.of());
-        CommentReaction remaining = new CommentReaction(4L, comment, "other", ReactionType.HUG, OffsetDateTime.now());
-        when(commentReactionRepository.findTopReactorsByCommentIds(List.of(7L), 5))
-                .thenReturn(List.of(remaining));
+        CommentReaction remaining = reaction(4L, comment, "other", ReactionType.HUG);
+        stubToggleLists(7L, List.of(), List.of(remaining));
         when(userRepository.findAllById(any())).thenReturn(List.of(user("other", "Dave", "https://d")));
 
         List<CommentService.ReactionDto> reactions =
@@ -318,11 +269,7 @@ class CommentServiceTest {
         verify(commentReactionRepository, never()).insertIgnoreConflict(any(), any(), any(), any());
         verify(cacheEvictor).evictCommentsForDay(day);
         assertEquals(ReactionType.values().length, reactions.size());
-        CommentService.ReactionDto hug = reactions.stream()
-                .filter(r -> r.reactionType().equals("HUG"))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(List.of("Dave"), hug.reactors());
+        assertEquals(List.of("Dave"), reactionDto(reactions, "HUG").reactors());
     }
 
     @Test
@@ -333,22 +280,15 @@ class CommentServiceTest {
                 7L, "viewer", ReactionType.HUG)).thenReturn(Optional.empty());
         when(commentReactionRepository.insertIgnoreConflict(eq(7L), eq("viewer"), eq("HUG"), any()))
                 .thenReturn(1);
-        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of());
-        when(commentReactionRepository.findByComment_IdInAndSteamId(List.of(7L), "viewer")).thenReturn(List.of());
-        CommentReaction inserted = new CommentReaction(5L, comment, "viewer", ReactionType.HUG, OffsetDateTime.now());
-        when(commentReactionRepository.findTopReactorsByCommentIds(List.of(7L), 5))
-                .thenReturn(List.of(inserted));
+        CommentReaction inserted = reaction(5L, comment, "viewer", ReactionType.HUG);
+        stubToggleLists(7L, List.of(), List.of(inserted));
         when(userRepository.findAllById(any())).thenReturn(List.of(user("viewer", "Viewer", null)));
 
         List<CommentService.ReactionDto> reactions = service.toggleReaction(7L, "viewer", ReactionType.HUG);
 
         verify(commentReactionRepository).insertIgnoreConflict(eq(7L), eq("viewer"), eq("HUG"), any());
         verify(cacheEvictor).evictCommentsForDay(day);
-        CommentService.ReactionDto hug = reactions.stream()
-                .filter(r -> r.reactionType().equals("HUG"))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(List.of("Viewer"), hug.reactors());
+        assertEquals(List.of("Viewer"), reactionDto(reactions, "HUG").reactors());
     }
 
     @Test
@@ -359,11 +299,8 @@ class CommentServiceTest {
                 7L, "viewer", ReactionType.HUG)).thenReturn(Optional.empty());
         when(commentReactionRepository.insertIgnoreConflict(eq(7L), eq("viewer"), eq("HUG"), any()))
                 .thenReturn(0);
-        when(commentReactionRepository.countByCommentIds(List.of(7L))).thenReturn(List.of());
-        when(commentReactionRepository.findByComment_IdInAndSteamId(List.of(7L), "viewer"))
-                .thenReturn(List.of(new CommentReaction(9L, comment, "viewer", ReactionType.HUG, OffsetDateTime.now())));
-        when(commentReactionRepository.findTopReactorsByCommentIds(List.of(7L), 5))
-                .thenReturn(List.of(new CommentReaction(9L, comment, "viewer", ReactionType.HUG, OffsetDateTime.now())));
+        CommentReaction existing = reaction(9L, comment, "viewer", ReactionType.HUG);
+        stubToggleLists(7L, List.of(existing), List.of(existing));
         when(userRepository.findAllById(any())).thenReturn(List.of(user("viewer", "Viewer", null)));
 
         List<CommentService.ReactionDto> reactions =
@@ -371,10 +308,7 @@ class CommentServiceTest {
 
         verify(commentReactionRepository).insertIgnoreConflict(eq(7L), eq("viewer"), eq("HUG"), any());
         verify(cacheEvictor).evictCommentsForDay(day);
-        CommentService.ReactionDto hug = reactions.stream()
-                .filter(r -> r.reactionType().equals("HUG"))
-                .findFirst()
-                .orElseThrow();
+        CommentService.ReactionDto hug = reactionDto(reactions, "HUG");
         assertTrue(hug.reactedByViewer());
         assertEquals(List.of("Viewer"), hug.reactors());
     }
@@ -401,6 +335,22 @@ class CommentServiceTest {
         assertNotNull(comment.getArchivedAt());
         verify(commentRepository).save(comment);
         verify(cacheEvictor).evictCommentsForDay(day);
+    }
+
+    private static CommentReactionRepository.ReactionCountRow reactionCount(long commentId, ReactionType type, long count) {
+        return Projections.of(CommentReactionRepository.ReactionCountRow.class,
+                "commentId", commentId, "reactionType", type, "reactionCount", count);
+    }
+
+    private static CommentReaction reaction(Long id, Comment comment, String steamId, ReactionType type) {
+        return new CommentReaction(id, comment, steamId, type, OffsetDateTime.now());
+    }
+
+    private static CommentService.ReactionDto reactionDto(List<CommentService.ReactionDto> reactions, String type) {
+        return reactions.stream()
+                .filter(r -> r.reactionType().equals(type))
+                .findFirst()
+                .orElseThrow();
     }
 
     private ReviewGamePick pick(Long id, Long appId) {

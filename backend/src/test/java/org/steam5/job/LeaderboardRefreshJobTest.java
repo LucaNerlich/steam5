@@ -135,13 +135,4 @@ class LeaderboardRefreshJobTest {
         verifyNoInteractions(refreshService, cacheEvictor);
     }
 
-    @Test
-    void perfectDaysJobDetail_isStoredDurablyWithPerfectDaysTypeJobData() {
-        JobDetail jobDetail = job.perfectDaysJobDetail();
-
-        assertEquals("LeaderboardRefreshJob_PerfectDays", jobDetail.getKey().getName());
-        assertEquals(LeaderboardRefreshJob.class, jobDetail.getJobClass());
-        assertTrue(jobDetail.isDurable());
-        assertEquals(LeaderboardType.PERFECT_DAYS.name(), jobDetail.getJobDataMap().getString("type"));
-    }
 }

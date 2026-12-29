@@ -96,21 +96,8 @@ body > footer .controls .footer__icon-link svg {
 
 @media (max-width: 640px) {
     body > footer .container {
-        flex-direction: column;
         align-items: center;
         gap: 10px;
-    }
-
-    body > footer .controls {
-        justify-content: center;
-    }
-
-    .footer__meta {
-        text-align: center;
-    }
-
-    .footer__meta-links {
-        justify-content: center;
     }
 }
 

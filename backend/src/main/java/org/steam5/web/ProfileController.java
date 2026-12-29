@@ -37,6 +37,9 @@ public class ProfileController {
     private final PlayerSpotlightService playerSpotlightService;
     private final YearRewindService yearRewindService;
 
+    private static final LocalDate ALL_TIME_START = LocalDate.of(1970, 1, 1);
+    private static final LocalDate ALL_TIME_END = LocalDate.of(9999, 12, 31);
+
     @GetMapping("/{steamId}")
     public ResponseEntity<?> getProfile(@PathVariable("steamId") String steamId) {
         final User user = userRepository.findById(steamId).orElse(null);
@@ -63,7 +66,8 @@ public class ProfileController {
                         ))
                 ));
 
-        final GuessRepository.UserStatsRow stats = guessRepository.findAllTimeStatsForUser(steamId)
+        final GuessRepository.YearStatsRow stats = guessRepository
+                .findYearStatsForUser(steamId, ALL_TIME_START, ALL_TIME_END)
                 .stream()
                 .findFirst()
                 .orElse(null);
@@ -101,7 +105,8 @@ public class ProfileController {
                 "tooHigh", stats != null && stats.getTooHigh() != null ? stats.getTooHigh() : 0L,
                 "tooLow", stats != null && stats.getTooLow() != null ? stats.getTooLow() : 0L,
                 "avgPoints", stats != null && stats.getAvgPoints() != null ? stats.getAvgPoints() : 0.0,
-                "perfectDays", guessRepository.countPerfectDaysForUser(steamId)
+                "perfectDays", (long) guessRepository
+                        .findPerfectDaysForUserInRange(steamId, ALL_TIME_START, ALL_TIME_END).size()
         ));
         out.put("streaks", Map.of(
                 "current", currentStreak,
@@ -134,34 +139,13 @@ public class ProfileController {
 
         final List<SeasonAwardResult> awards = seasonService.listAwardsForPlayer(steamId);
         out.put("awards", awards.stream()
-                .map(result -> {
-                    final Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("seasonId", result.getSeason().getId());
-                    row.put("seasonNumber", result.getSeason().getSeasonNumber());
-                    row.put("seasonStart", result.getSeason().getStartDate().toString());
-                    row.put("seasonEnd", result.getSeason().getEndDate().toString());
-                    row.put("category", result.getCategory().name());
-                    row.put("categoryLabel", result.getCategory().getLabel());
-                    row.put("placementLevel", result.getPlacementLevel());
-                    row.put("metricValue", result.getMetricValue());
-                    row.put("tiebreakRoll", result.getTiebreakRoll());
-                    return row;
-                })
+                .map(result -> SeasonService.awardToMap(result, true))
                 .toList());
 
         final List<PlayerSpotlightService.SpotlightHistoryEntry> spotlights =
                 playerSpotlightService.listSpotlightsForPlayer(steamId);
         out.put("spotlights", spotlights.stream()
-                .map(s -> {
-                    final Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("gameDate", s.gameDate().toString());
-                    row.put("insightType", s.insightType().name());
-                    row.put("headline", s.headline());
-                    row.put("detail", s.detail());
-                    row.put("statLabel", s.statLabel());
-                    row.put("statValue", s.statValue());
-                    return row;
-                })
+                .map(PlayerSpotlightService::spotlightToMap)
                 .toList());
 
         return ResponseEntity.ok()

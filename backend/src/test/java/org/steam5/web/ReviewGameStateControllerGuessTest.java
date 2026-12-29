@@ -1,19 +1,13 @@
 package org.steam5.web;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.quartz.Scheduler;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.steam5.domain.Guess;
 import org.steam5.domain.ReviewGamePick;
-import org.steam5.domain.details.SteamAppDetailService;
-import org.steam5.repository.GuessRepository;
-import org.steam5.repository.ReviewGamePickRepository;
-import org.steam5.repository.SteamAppReviewsRepository;
-import org.steam5.service.ReviewGameStateService;
 
 import java.lang.reflect.Method;
 import java.time.LocalDate;
@@ -23,11 +17,12 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -40,39 +35,23 @@ public class ReviewGameStateControllerGuessTest {
     private static final Long LIVE_APP_ID = 42L;
     private static final Long HISTORICAL_APP_ID = 7L;
 
-    private ReviewGameStateService service;
-    private GuessRepository guessRepository;
-    private SimpleMeterRegistry meterRegistry;
-    private ReviewGameStateController controller;
+    private final ReviewGameStateControllerFixture fixture = new ReviewGameStateControllerFixture();
 
     @BeforeEach
     void setUp() {
-        service = mock(ReviewGameStateService.class);
-        guessRepository = mock(GuessRepository.class);
-        meterRegistry = new SimpleMeterRegistry();
-        controller = new ReviewGameStateController(
-                service,
-                mock(SteamAppDetailService.class),
-                guessRepository,
-                mock(SteamAppReviewsRepository.class),
-                mock(ReviewGamePickRepository.class),
-                mock(Scheduler.class),
-                meterRegistry,
-                new tools.jackson.databind.ObjectMapper());
-
-        when(service.generateDailyPicks()).thenReturn(
+        when(fixture.service.generateDailyPicks()).thenReturn(
                 List.of(new ReviewGamePick(1L, LocalDate.now(), LIVE_APP_ID, OffsetDateTime.now())));
-        when(service.getTotalReviewCountForApp(LIVE_APP_ID)).thenReturn(500);
-        when(service.getTotalReviewCountForApp(HISTORICAL_APP_ID)).thenReturn(50);
-        when(service.inferBucket(500)).thenReturn("101-1000");
-        when(service.inferBucket(50)).thenReturn("1-100");
-        when(service.getBucketLabels()).thenReturn(List.of("1-100", "101-1000", "1001+"));
+        when(fixture.service.getTotalReviewCountForApp(LIVE_APP_ID)).thenReturn(500);
+        when(fixture.service.getTotalReviewCountForApp(HISTORICAL_APP_ID)).thenReturn(50);
+        when(fixture.service.inferBucket(500)).thenReturn("101-1000");
+        when(fixture.service.inferBucket(50)).thenReturn("1-100");
+        when(fixture.service.getBucketLabels()).thenReturn(List.of("1-100", "101-1000", "1001+"));
     }
 
     @Test
     void submitGuess_revealsTheAnswerForALiveAppId() {
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
+                fixture.controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
 
         assertEquals(200, res.getStatusCode().value());
         assertEquals("101-1000", res.getBody().actualBucket());
@@ -86,7 +65,7 @@ public class ReviewGameStateControllerGuessTest {
         // every caller after the first. Repeat submissions now all succeed.
         for (int i = 0; i < 5; i++) {
             final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                    controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
+                    fixture.controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
             assertEquals(200, res.getStatusCode().value());
         }
     }
@@ -94,7 +73,7 @@ public class ReviewGameStateControllerGuessTest {
     @Test
     void submitGuess_rejectsUnknownBucketBeforeRevealing() {
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "not-a-bucket"));
+                fixture.controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "not-a-bucket"));
 
         assertEquals(400, res.getStatusCode().value());
     }
@@ -102,7 +81,7 @@ public class ReviewGameStateControllerGuessTest {
     @Test
     void submitGuess_historicalAppIdStillRevealsTheAnswer() {
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuess(new ReviewGameStateController.GuessRequest(HISTORICAL_APP_ID, "1-100"));
+                fixture.controller.submitGuess(new ReviewGameStateController.GuessRequest(HISTORICAL_APP_ID, "1-100"));
 
         assertEquals(200, res.getStatusCode().value());
         assertEquals("1-100", res.getBody().actualBucket());
@@ -111,11 +90,11 @@ public class ReviewGameStateControllerGuessTest {
     @Test
     void submitGuessAuthenticated_rejectsABucketGuessOutsideTheKnownLabels() {
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuessAuthenticated("u1",
+                fixture.controller.submitGuessAuthenticated("u1",
                         new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "not-a-bucket"));
 
         assertEquals(400, res.getStatusCode().value());
-        org.mockito.Mockito.verifyNoInteractions(guessRepository);
+        verifyNoInteractions(fixture.guessRepository);
     }
 
     @Test
@@ -125,12 +104,12 @@ public class ReviewGameStateControllerGuessTest {
         // bucket below it: "1000+" parses to a lower bound of 1000, while a total of
         // exactly 1000 is in "101-1000". Grading "1000+" as correct for that total is
         // the drift this test pins down (a parsed range would accept it).
-        when(service.getBucketLabels()).thenReturn(List.of("1-100", "101-1000", "1000+"));
-        when(service.getTotalReviewCountForApp(LIVE_APP_ID)).thenReturn(1000);
-        when(service.inferBucket(1000)).thenReturn("101-1000");
+        when(fixture.service.getBucketLabels()).thenReturn(List.of("1-100", "101-1000", "1000+"));
+        when(fixture.service.getTotalReviewCountForApp(LIVE_APP_ID)).thenReturn(1000);
+        when(fixture.service.inferBucket(1000)).thenReturn("101-1000");
 
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "1000+"));
+                fixture.controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "1000+"));
 
         assertEquals(200, res.getStatusCode().value());
         assertEquals("101-1000", res.getBody().actualBucket());
@@ -140,7 +119,7 @@ public class ReviewGameStateControllerGuessTest {
     @Test
     void submitGuess_gradesAMatchingLabelAsCorrect() {
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
+                fixture.controller.submitGuess(new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
 
         assertEquals(200, res.getStatusCode().value());
         assertTrue(res.getBody().correct());
@@ -155,13 +134,13 @@ public class ReviewGameStateControllerGuessTest {
         // commit at method exit threw UnexpectedRollbackException.
         final Guess persisted = new Guess(9L, "u1", LocalDate.now(), 1, LIVE_APP_ID,
                 "101-1000", "101-1000", 4, OffsetDateTime.now());
-        when(guessRepository.findBySteamIdAndGameDateAndRoundIndex("u1", LocalDate.now(), 1))
+        when(fixture.guessRepository.findBySteamIdAndGameDateAndRoundIndex("u1", LocalDate.now(), 1))
                 .thenReturn(Optional.empty(), Optional.of(persisted));
-        when(guessRepository.save(any()))
+        when(fixture.guessRepository.save(any()))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
 
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuessAuthenticated("u1",
+                fixture.controller.submitGuessAuthenticated("u1",
                         new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
 
         assertEquals(200, res.getStatusCode().value());
@@ -169,7 +148,7 @@ public class ReviewGameStateControllerGuessTest {
         assertEquals("101-1000", res.getBody().actualBucket());
         assertTrue(res.getBody().correct());
         // The loser persisted nothing, so the throughput counter must not move.
-        assertTrue(meterRegistry.find("steam5.guesses").counters().isEmpty());
+        assertTrue(fixture.meterRegistry.find("steam5.guesses").counters().isEmpty());
     }
 
     @Test
@@ -179,24 +158,24 @@ public class ReviewGameStateControllerGuessTest {
         final LocalDate today = LocalDate.now();
         final Guess stale = new Guess(7L, "u1", today, 1, HISTORICAL_APP_ID,
                 "1-100", "1-100", 5, OffsetDateTime.now());
-        when(guessRepository.findBySteamIdAndGameDateAndRoundIndex("u1", today, 1))
+        when(fixture.guessRepository.findBySteamIdAndGameDateAndRoundIndex("u1", today, 1))
                 .thenReturn(Optional.of(stale));
 
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuessAuthenticated("u1",
+                fixture.controller.submitGuessAuthenticated("u1",
                         new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
 
         assertEquals(200, res.getStatusCode().value());
         assertEquals(LIVE_APP_ID, res.getBody().appId());
         // The stale row is replaced through the create path, so created_at and the
         // throughput counter are set in one place instead of being kept from the old row.
-        verify(guessRepository).delete(stale);
-        final org.mockito.ArgumentCaptor<Guess> saved = org.mockito.ArgumentCaptor.forClass(Guess.class);
-        verify(guessRepository).save(saved.capture());
+        verify(fixture.guessRepository).delete(stale);
+        final ArgumentCaptor<Guess> saved = ArgumentCaptor.forClass(Guess.class);
+        verify(fixture.guessRepository).save(saved.capture());
         assertEquals(LIVE_APP_ID, saved.getValue().getAppId());
         assertEquals("101-1000", saved.getValue().getSelectedBucket());
         assertEquals("101-1000", saved.getValue().getActualBucket());
-        org.junit.jupiter.api.Assertions.assertNotNull(saved.getValue().getCreatedAt());
+        assertNotNull(saved.getValue().getCreatedAt());
     }
 
     @Test
@@ -206,14 +185,14 @@ public class ReviewGameStateControllerGuessTest {
         // stored guess disagrees with /my/today and the archive for the same round.
         final ReviewGamePick recorded = new ReviewGamePick(1L, LocalDate.now(), LIVE_APP_ID, OffsetDateTime.now());
         recorded.recordAnswer(1000, "101-1000");
-        when(service.generateDailyPicks()).thenReturn(List.of(recorded));
-        when(service.getTotalReviewCountForApp(LIVE_APP_ID)).thenReturn(500);
-        when(service.inferBucket(500)).thenReturn("1-100");
-        when(guessRepository.findBySteamIdAndGameDateAndRoundIndex("u1", LocalDate.now(), 1))
+        when(fixture.service.generateDailyPicks()).thenReturn(List.of(recorded));
+        when(fixture.service.getTotalReviewCountForApp(LIVE_APP_ID)).thenReturn(500);
+        when(fixture.service.inferBucket(500)).thenReturn("1-100");
+        when(fixture.guessRepository.findBySteamIdAndGameDateAndRoundIndex("u1", LocalDate.now(), 1))
                 .thenReturn(Optional.empty());
 
         final ResponseEntity<ReviewGameStateController.GuessResponse> res =
-                controller.submitGuessAuthenticated("u1",
+                fixture.controller.submitGuessAuthenticated("u1",
                         new ReviewGameStateController.GuessRequest(LIVE_APP_ID, "101-1000"));
 
         assertEquals(200, res.getStatusCode().value());
@@ -221,8 +200,8 @@ public class ReviewGameStateControllerGuessTest {
         assertEquals("101-1000", res.getBody().actualBucket());
         assertTrue(res.getBody().correct());
 
-        final org.mockito.ArgumentCaptor<Guess> saved = org.mockito.ArgumentCaptor.forClass(Guess.class);
-        org.mockito.Mockito.verify(guessRepository).save(saved.capture());
+        final ArgumentCaptor<Guess> saved = ArgumentCaptor.forClass(Guess.class);
+        verify(fixture.guessRepository).save(saved.capture());
         assertEquals("101-1000", saved.getValue().getActualBucket());
     }
 

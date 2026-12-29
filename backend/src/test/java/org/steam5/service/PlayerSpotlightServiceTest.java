@@ -2,6 +2,9 @@ package org.steam5.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.steam5.domain.Comment;
 import org.steam5.domain.GameDate;
@@ -14,6 +17,7 @@ import org.steam5.repository.CommentRepository;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.PlayerSpotlightRepository;
 import org.steam5.repository.UserRepository;
+import org.steam5.testsupport.Projections;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -21,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -80,12 +85,14 @@ class PlayerSpotlightServiceTest {
     // NOTE: mocks referenced by an outer when(...).thenReturn(...) must be fully built
     // *before* that call — building them inline as constructor/method arguments corrupts
     // Mockito's ongoing-stubbing state (the outer when()'s target gets lost).
-    private GuessRepository.AllTimeStatsRow allTimeRow(String steamId, long rounds, double avgPoints) {
-        final GuessRepository.AllTimeStatsRow row = mock(GuessRepository.AllTimeStatsRow.class);
-        when(row.getSteamId()).thenReturn(steamId);
-        when(row.getRounds()).thenReturn(rounds);
-        when(row.getAvgPoints()).thenReturn(avgPoints);
-        return row;
+    private static GuessRepository.AllTimeStatsRow allTimeRow(String steamId, long rounds, double avgPoints) {
+        return Projections.of(GuessRepository.AllTimeStatsRow.class,
+                "steamId", steamId, "rounds", rounds, "avgPoints", avgPoints);
+    }
+
+    private static GuessRepository.AllTimeStatsRow allTimeRow(String steamId, long rounds, double avgPoints, long totalPoints) {
+        return Projections.of(GuessRepository.AllTimeStatsRow.class,
+                "steamId", steamId, "rounds", rounds, "avgPoints", avgPoints, "totalPoints", totalPoints);
     }
 
     private record DateEntry(String steamId, LocalDate date) {
@@ -153,13 +160,12 @@ class PlayerSpotlightServiceTest {
                             .distinct()
                             .sorted(java.util.Comparator.reverseOrder())
                             .toList();
-                    final GuessRepository.PlayerStreakRow row = mock(GuessRepository.PlayerStreakRow.class);
-                    when(row.getSteamId()).thenReturn(entry.getKey());
-                    when(row.getLastPlayed()).thenReturn(datesDesc.getFirst());
-                    when(row.getPreviousPlayed()).thenReturn(datesDesc.size() > 1 ? datesDesc.get(1) : null);
-                    when(row.getCurrentStreak()).thenReturn(currentStreak(datesDesc));
-                    when(row.getLongestStreak()).thenReturn((int) longestStreak(datesDesc.stream().sorted().toList()));
-                    return row;
+                    return Projections.of(GuessRepository.PlayerStreakRow.class,
+                            "steamId", entry.getKey(),
+                            "lastPlayed", datesDesc.getFirst(),
+                            "previousPlayed", datesDesc.size() > 1 ? datesDesc.get(1) : null,
+                            "currentStreak", currentStreak(datesDesc),
+                            "longestStreak", (int) longestStreak(datesDesc.stream().sorted().toList()));
                 })
                 .toList();
         when(guessRepository.findPlayerStreakStats(anyList(), eq(today))).thenReturn(rows);
@@ -189,61 +195,67 @@ class PlayerSpotlightServiceTest {
         when(guessRepository.findBySteamIdInAndGameDateBetween(anyList(), any(), any())).thenReturn(history);
     }
 
-    private GuessRepository.UserRoundCountRow roundCount(String steamId, long rounds) {
-        final GuessRepository.UserRoundCountRow row = mock(GuessRepository.UserRoundCountRow.class);
-        when(row.getSteamId()).thenReturn(steamId);
-        when(row.getRounds()).thenReturn(rounds);
-        return row;
+    private static GuessRepository.UserRoundCountRow roundCount(String steamId, long rounds) {
+        return Projections.of(GuessRepository.UserRoundCountRow.class, "steamId", steamId, "rounds", rounds);
     }
 
-    private GuessRepository.DailyTotalRow dailyTotal(String steamId, LocalDate date, long points) {
-        final GuessRepository.DailyTotalRow row = mock(GuessRepository.DailyTotalRow.class);
-        when(row.getSteamId()).thenReturn(steamId);
-        when(row.getGameDate()).thenReturn(date);
-        when(row.getTotalPoints()).thenReturn(points);
-        return row;
+    private static GuessRepository.DailyTotalRow dailyTotal(String steamId, LocalDate date, long points) {
+        return Projections.of(GuessRepository.DailyTotalRow.class,
+                "steamId", steamId, "gameDate", date, "totalPoints", points);
+    }
+
+    private PlayerSpotlight compute() {
+        service.computeAndPersistForToday();
+        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
+        verify(playerSpotlightRepository).save(captor.capture());
+        return captor.getValue();
+    }
+
+    private void assertWinner(String steamId) {
+        assertEquals(steamId, compute().getSteamId());
+    }
+
+    private void assertWinner(String steamId, PlayerSpotlightInsightType type) {
+        final PlayerSpotlight saved = compute();
+        assertEquals(steamId, saved.getSteamId());
+        assertEquals(type, saved.getInsightType());
+    }
+
+    private static PlayerSpotlight yesterdaySpotlight(String steamId, PlayerSpotlightInsightType type) {
+        final PlayerSpotlight spotlight = new PlayerSpotlight();
+        spotlight.setGameDate(GameDate.todayUtc().minusDays(1));
+        spotlight.setSteamId(steamId);
+        spotlight.setInsightType(type);
+        spotlight.setHeadline("A steady presence!");
+        spotlight.setDetail("Has played 99 rounds and counting, averaging 2.0 pts/round.");
+        return spotlight;
     }
 
     @Test
     void excludesPlayersBelowRoundThreshold() {
-        final GuessRepository.AllTimeStatsRow belowThreshold = allTimeRow("belowThreshold", 60, 2.0);
-        final GuessRepository.AllTimeStatsRow eligible = allTimeRow("eligible", 100, 2.0);
-        stubAllTimeStats(belowThreshold, eligible);
-
+        stubAllTimeStats(allTimeRow("belowThreshold", 60, 2.0), allTimeRow("eligible", 100, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("belowThreshold", today, 1));
         allDates.addAll(consecutiveDaysEnding("eligible", today, 1));
         stubStreakStats(allDates);
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("eligible", captor.getValue().getSteamId());
+        assertWinner("eligible");
     }
 
     @Test
     void excludesPlayersNotActiveInLastTwoWeeks() {
-        final GuessRepository.AllTimeStatsRow stale = allTimeRow("stale", 200, 2.0);
-        final GuessRepository.AllTimeStatsRow active = allTimeRow("active", 100, 2.0);
-        stubAllTimeStats(stale, active);
-
+        stubAllTimeStats(allTimeRow("stale", 200, 2.0), allTimeRow("active", 100, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("stale", today.minusDays(20), 1)); // last played 20 days ago
         allDates.addAll(consecutiveDaysEnding("active", today, 1));
         stubStreakStats(allDates);
-
         // Override the default (which would otherwise auto-grant "stale" 35 recent rounds
         // too): "stale" is genuinely dormant, so it's simply omitted here, leaving it with a
         // recent-rounds count of 0.
         doReturn(List.of(roundCount("active", 35L)))
                 .when(guessRepository).countRoundsBySteamIdInAndGameDateBetween(anyList(), any(), any());
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("active", captor.getValue().getSteamId());
+        assertWinner("active");
     }
 
     @Test
@@ -252,58 +264,34 @@ class PlayerSpotlightServiceTest {
         // quiet, then played a single light day of just 5 rounds "today" — enough to have
         // satisfied the OLD "played at least once in the last 14 days" check, but far short of
         // the new 35-rounds-in-14-days activity floor, so this dormant player must be excluded.
-        final GuessRepository.AllTimeStatsRow dormantVeteran = allTimeRow("dormantVeteran", 200, 2.0);
-        final GuessRepository.AllTimeStatsRow active = allTimeRow("active", 100, 2.0);
-        stubAllTimeStats(dormantVeteran, active);
-
+        stubAllTimeStats(allTimeRow("dormantVeteran", 200, 2.0), allTimeRow("active", 100, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("dormantVeteran", today, 1)); // played today, but just a fluke
         allDates.addAll(consecutiveDaysEnding("active", today, 1));
         stubStreakStats(allDates);
-
         doReturn(List.of(roundCount("dormantVeteran", 5L), roundCount("active", 35L)))
                 .when(guessRepository).countRoundsBySteamIdInAndGameDateBetween(anyList(), any(), any());
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("active", captor.getValue().getSteamId());
+        assertWinner("active");
     }
 
     @Test
     void dayStreakTierOutranksMilestoneFallback() {
-        final GuessRepository.AllTimeStatsRow streaker = allTimeRow("streaker", 100, 2.0);
-        final GuessRepository.AllTimeStatsRow oneAndDone = allTimeRow("oneAndDone", 100, 2.0);
-        stubAllTimeStats(streaker, oneAndDone);
-
+        stubAllTimeStats(allTimeRow("streaker", 100, 2.0), allTimeRow("oneAndDone", 100, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("streaker", today, 6)); // active 6-day streak, >= MIN_DAY_STREAK
         allDates.addAll(consecutiveDaysEnding("oneAndDone", today, 1)); // only played today — milestone tier only
         stubStreakStats(allDates);
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("streaker", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.DAY_STREAK, captor.getValue().getInsightType());
+        assertWinner("streaker", PlayerSpotlightInsightType.DAY_STREAK);
     }
 
     @Test
     void fallsBackToMilestoneWhenNoOneHasANotableStory() {
-        final GuessRepository.AllTimeStatsRow onlySteadyPlayer = allTimeRow("onlySteadyPlayer", 90, 2.5);
-        stubAllTimeStats(onlySteadyPlayer);
+        stubAllTimeStats(allTimeRow("onlySteadyPlayer", 90, 2.5));
+        stubStreakStats(consecutiveDaysEnding("onlySteadyPlayer", today, 1));
 
-        final List<DateEntry> dates = consecutiveDaysEnding("onlySteadyPlayer", today, 1);
-        stubStreakStats(dates);
-
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("onlySteadyPlayer", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.MILESTONE, captor.getValue().getInsightType());
+        assertWinner("onlySteadyPlayer", PlayerSpotlightInsightType.MILESTONE);
     }
 
     @Test
@@ -322,72 +310,38 @@ class PlayerSpotlightServiceTest {
         // Nobody clears the normal 70-rounds/35-in-14-days bar, but someone has played at
         // least once — the box should still appear via the last-resort relaxation rather than
         // disappearing for the day.
-        final GuessRepository.AllTimeStatsRow tooFewRounds = allTimeRow("tooFewRounds", 10, 2.0);
-        stubAllTimeStats(tooFewRounds);
+        stubAllTimeStats(allTimeRow("tooFewRounds", 10, 2.0));
+        stubStreakStats(consecutiveDaysEnding("tooFewRounds", today, 1));
 
-        final List<DateEntry> dates = consecutiveDaysEnding("tooFewRounds", today, 1);
-        stubStreakStats(dates);
-
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("tooFewRounds", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.MILESTONE, captor.getValue().getInsightType());
+        assertWinner("tooFewRounds", PlayerSpotlightInsightType.MILESTONE);
     }
 
     @Test
     void playerCooldownExcludesRecentlyFeaturedPlayerWhenAlternativesExist() {
-        final GuessRepository.AllTimeStatsRow recentlyFeatured = allTimeRow("recentlyFeatured", 100, 2.0);
-        final GuessRepository.AllTimeStatsRow freshPlayer = allTimeRow("freshPlayer", 100, 2.0);
-        stubAllTimeStats(recentlyFeatured, freshPlayer);
-
+        stubAllTimeStats(allTimeRow("recentlyFeatured", 100, 2.0), allTimeRow("freshPlayer", 100, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("recentlyFeatured", today, 1));
         allDates.addAll(consecutiveDaysEnding("freshPlayer", today, 1));
         stubStreakStats(allDates);
-
         // Both candidates only qualify for the MILESTONE fallback (single date, no other
         // tier-qualifying signal), so once the cooldown drops "recentlyFeatured", "freshPlayer"
         // is the only remaining candidate — no need to replicate the RNG.
-        final PlayerSpotlight yesterdaySpotlight = new PlayerSpotlight();
-        yesterdaySpotlight.setGameDate(today.minusDays(1));
-        yesterdaySpotlight.setSteamId("recentlyFeatured");
-        yesterdaySpotlight.setInsightType(PlayerSpotlightInsightType.MILESTONE);
-        yesterdaySpotlight.setHeadline("A steady presence!");
-        yesterdaySpotlight.setDetail("Has played 99 rounds and counting, averaging 2.0 pts/round.");
-        when(playerSpotlightRepository.findByGameDateBetween(any(), any())).thenReturn(List.of(yesterdaySpotlight));
+        when(playerSpotlightRepository.findByGameDateBetween(any(), any()))
+                .thenReturn(List.of(yesterdaySpotlight("recentlyFeatured", PlayerSpotlightInsightType.MILESTONE)));
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("freshPlayer", captor.getValue().getSteamId());
+        assertWinner("freshPlayer");
     }
 
     @Test
     void playerCooldownIsIgnoredWhenExcludingTheOnlyEligiblePlayerWouldLeaveNoSpotlight() {
-        final GuessRepository.AllTimeStatsRow onlyPlayer = allTimeRow("onlyPlayer", 100, 2.0);
-        stubAllTimeStats(onlyPlayer);
-
-        final List<DateEntry> dates = consecutiveDaysEnding("onlyPlayer", today, 1);
-        stubStreakStats(dates);
-
+        stubAllTimeStats(allTimeRow("onlyPlayer", 100, 2.0));
+        stubStreakStats(consecutiveDaysEnding("onlyPlayer", today, 1));
         // "onlyPlayer" is the only eligible candidate today, but was also featured yesterday.
         // The player cooldown must not suppress the entire pool just to enforce variety.
-        final PlayerSpotlight yesterdaySpotlight = new PlayerSpotlight();
-        yesterdaySpotlight.setGameDate(today.minusDays(1));
-        yesterdaySpotlight.setSteamId("onlyPlayer");
-        yesterdaySpotlight.setInsightType(PlayerSpotlightInsightType.MILESTONE);
-        yesterdaySpotlight.setHeadline("A steady presence!");
-        yesterdaySpotlight.setDetail("Has played 99 rounds and counting, averaging 2.0 pts/round.");
-        when(playerSpotlightRepository.findByGameDateBetween(any(), any())).thenReturn(List.of(yesterdaySpotlight));
+        when(playerSpotlightRepository.findByGameDateBetween(any(), any()))
+                .thenReturn(List.of(yesterdaySpotlight("onlyPlayer", PlayerSpotlightInsightType.MILESTONE)));
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("onlyPlayer", captor.getValue().getSteamId());
+        assertWinner("onlyPlayer");
     }
 
     @Test
@@ -402,19 +356,13 @@ class PlayerSpotlightServiceTest {
 
     @Test
     void tieBreakAmongEqualTierCandidatesIsDeterministicForTheDay() {
-        final GuessRepository.AllTimeStatsRow playerA = allTimeRow("playerA", 90, 2.0);
-        final GuessRepository.AllTimeStatsRow playerB = allTimeRow("playerB", 90, 2.0);
-        stubAllTimeStats(playerA, playerB);
-
+        stubAllTimeStats(allTimeRow("playerA", 90, 2.0), allTimeRow("playerB", 90, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("playerA", today, 1));
         allDates.addAll(consecutiveDaysEnding("playerB", today, 1));
         stubStreakStats(allDates);
 
-        service.computeAndPersistForToday();
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        final String picked = captor.getValue().getSteamId();
+        final String picked = compute().getSteamId();
 
         // Both candidates are tied in the MILESTONE tier — the winner must match the
         // documented tie-break: sort by steamId, then a Random seeded by the mixed epoch day.
@@ -426,11 +374,8 @@ class PlayerSpotlightServiceTest {
     @Test
     void topCommentTierWinsWhenEligibleAuthorHadYesterdaysMostReactedComment() {
         final LocalDate yesterday = today.minusDays(1);
-        final GuessRepository.AllTimeStatsRow commenter = allTimeRow("commenter", 100, 2.0);
-        stubAllTimeStats(commenter);
-
-        final List<DateEntry> dates = consecutiveDaysEnding("commenter", yesterday, 1);
-        stubStreakStats(dates);
+        stubAllTimeStats(allTimeRow("commenter", 100, 2.0));
+        stubStreakStats(consecutiveDaysEnding("commenter", yesterday, 1));
 
         final Comment comment = new Comment();
         comment.setId(77L);
@@ -442,99 +387,48 @@ class PlayerSpotlightServiceTest {
         when(commentRepository.findTopReactedCommentId(yesterday)).thenReturn(Optional.of(77L));
         when(commentRepository.findById(77L)).thenReturn(Optional.of(comment));
 
-        final CommentReactionRepository.ReactionCountRow countRow =
-                mock(CommentReactionRepository.ReactionCountRow.class);
-        when(countRow.getCommentId()).thenReturn(77L);
-        when(countRow.getReactionType()).thenReturn(ReactionType.THUMBS_UP);
-        when(countRow.getReactionCount()).thenReturn(5L);
+        final CommentReactionRepository.ReactionCountRow countRow = Projections.of(
+                CommentReactionRepository.ReactionCountRow.class,
+                "commentId", 77L, "reactionType", ReactionType.THUMBS_UP, "reactionCount", 5L);
         when(commentReactionRepository.countByCommentIds(List.of(77L))).thenReturn(List.of(countRow));
 
-        service.computeAndPersistForToday();
+        final PlayerSpotlight saved = compute();
 
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("commenter", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.TOP_COMMENT, captor.getValue().getInsightType());
-        assertTrue(captor.getValue().getDetail().contains("These picks were wild"));
-        assertEquals(5.0, captor.getValue().getStatValue());
+        assertEquals("commenter", saved.getSteamId());
+        assertEquals(PlayerSpotlightInsightType.TOP_COMMENT, saved.getInsightType());
+        assertTrue(saved.getDetail().contains("These picks were wild"));
+        assertEquals(5.0, saved.getStatValue());
     }
 
     @Test
     void bestDayEverTierWinsWhenYesterdayIsANewPersonalRecord() {
         final LocalDate yesterday = today.minusDays(1);
-        final GuessRepository.AllTimeStatsRow recordBreaker = allTimeRow("recordBreaker", 100, 2.0);
-        stubAllTimeStats(recordBreaker);
+        stubAllTimeStats(allTimeRow("recordBreaker", 100, 2.0));
+        stubStreakStats(consecutiveDaysEnding("recordBreaker", yesterday, 1));
 
-        final List<DateEntry> dates = consecutiveDaysEnding("recordBreaker", yesterday, 1);
-        stubStreakStats(dates);
-
-        final List<GuessRepository.DailyTotalRow> dailyTotals = List.of(
+        when(guessRepository.findDailyTotalsBySteamIdIn(anyList())).thenReturn(List.of(
                 dailyTotal("recordBreaker", yesterday.minusDays(10), 8),
                 dailyTotal("recordBreaker", yesterday.minusDays(5), 12),
-                dailyTotal("recordBreaker", yesterday, 24)
-        );
-        when(guessRepository.findDailyTotalsBySteamIdIn(anyList())).thenReturn(dailyTotals);
+                dailyTotal("recordBreaker", yesterday, 24)));
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("recordBreaker", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.BEST_DAY_EVER, captor.getValue().getInsightType());
+        assertWinner("recordBreaker", PlayerSpotlightInsightType.BEST_DAY_EVER);
     }
 
     @Test
     void beatTheOddsTierWinsWhenCandidateAcedTheHardestRoundOfTheDay() {
         final LocalDate yesterday = today.minusDays(1);
-        final GuessRepository.AllTimeStatsRow oddsBeater = allTimeRow("oddsBeater", 100, 2.0);
-        stubAllTimeStats(oddsBeater);
+        stubAllTimeStats(allTimeRow("oddsBeater", 100, 2.0));
+        stubStreakStats(consecutiveDaysEnding("oddsBeater", yesterday, 1));
 
-        final List<DateEntry> dates = consecutiveDaysEnding("oddsBeater", yesterday, 1);
-        stubStreakStats(dates);
-
-        final GuessRepository.RoundAvgScoreRow hardRound = mock(GuessRepository.RoundAvgScoreRow.class);
-        when(hardRound.getGameDate()).thenReturn(yesterday);
-        when(hardRound.getRoundIndex()).thenReturn(3);
-        when(hardRound.getAvgScore()).thenReturn(1.2);
-        when(hardRound.getPlayerCount()).thenReturn(20L);
-        when(guessRepository.findRoundAvgScoresInRange(yesterday, yesterday)).thenReturn(List.of(hardRound));
+        when(guessRepository.findRoundAvgScoresInRange(yesterday, yesterday)).thenReturn(List.of(
+                Projections.of(GuessRepository.RoundAvgScoreRow.class,
+                        "gameDate", yesterday, "roundIndex", 3, "avgScore", 1.2, "playerCount", 20L)));
 
         final Guess theirGuess = guess("oddsBeater", yesterday, 5);
         theirGuess.setRoundIndex(3);
         when(guessRepository.findByGameDateAndRoundIndex(yesterday, 3)).thenReturn(List.of(theirGuess));
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("oddsBeater", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.BEAT_THE_ODDS, captor.getValue().getInsightType());
-    }
-
-    @Test
-    void welcomeBackTierWinsWhenCandidateReturnedAfterAGapAndPlayedWell() {
-        final LocalDate mostRecent = today.minusDays(1);
-        final LocalDate beforeGap = mostRecent.minusDays(6); // gap of 6 days, >= the 4-day threshold
-
-        final GuessRepository.AllTimeStatsRow returner = allTimeRow("returner", 100, 2.0);
-        stubAllTimeStats(returner);
-
-        final List<DateEntry> dates = new ArrayList<>();
-        dates.add(dateRow("returner", mostRecent));
-        dates.add(dateRow("returner", beforeGap));
-        stubStreakStats(dates);
-
-        stubRecentHistory(List.of(
-                guess("returner", mostRecent, 4),
-                guess("returner", mostRecent, 3)
-        ));
-
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("returner", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.WELCOME_BACK, captor.getValue().getInsightType());
+        assertWinner("oddsBeater", PlayerSpotlightInsightType.BEAT_THE_ODDS);
     }
 
     @Test
@@ -549,12 +443,11 @@ class PlayerSpotlightServiceTest {
         stubStreakStats(dates);
         stubRecentHistory(List.of(guess("returner", mostRecent, 4), guess("returner", mostRecent, 3)));
 
-        service.computeAndPersistForToday();
+        final PlayerSpotlight saved = compute();
 
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals(PlayerSpotlightInsightType.WELCOME_BACK, captor.getValue().getInsightType());
-        assertEquals(4.0, captor.getValue().getStatValue(),
+        assertEquals(PlayerSpotlightInsightType.WELCOME_BACK, saved.getInsightType());
+        assertEquals("returner", saved.getSteamId());
+        assertEquals(4.0, saved.getStatValue(),
                 "four days off must report four, not the five-day calendar span");
     }
 
@@ -582,42 +475,27 @@ class PlayerSpotlightServiceTest {
 
     @Test
     void mostImprovedTierWinsWhenRecentFormIsClearlyBetterThanBefore() {
-        final GuessRepository.AllTimeStatsRow improver = allTimeRow("improver", 100, 2.0);
-        stubAllTimeStats(improver);
-
-        final List<DateEntry> dates = consecutiveDaysEnding("improver", today, 1);
-        stubStreakStats(dates);
+        stubAllTimeStats(allTimeRow("improver", 100, 2.0));
+        stubStreakStats(consecutiveDaysEnding("improver", today, 1));
 
         final LocalDate last30Start = today.minusDays(30);
         final LocalDate prior30Start = today.minusDays(60);
-
         final List<Guess> history = new ArrayList<>();
         for (int i = 0; i < 15; i++) history.add(guess("improver", last30Start.plusDays(i), 4));
         for (int i = 0; i < 15; i++) history.add(guess("improver", prior30Start.plusDays(i), 2));
         stubRecentHistory(history);
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("improver", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.MOST_IMPROVED, captor.getValue().getInsightType());
+        assertWinner("improver", PlayerSpotlightInsightType.MOST_IMPROVED);
     }
 
     @Test
     void lotteryPicksAmongMultipleQualifyingCompetitiveTiers() {
         // Two candidates, each qualifying for a *different* competitive tier at the
-        // same time: "streaker" qualifies for DAY_STREAK (reusing the fixture from
-        // dayStreakTierOutranksMilestoneFallback) and "improver" qualifies for
-        // MOST_IMPROVED (reusing the fixture from
-        // mostImprovedTierWinsWhenRecentFormIsClearlyBetterThanBefore). This is the
-        // first test in the suite where qualifying.size() > 1, so it's the first to
-        // actually exercise the random draw in compute() rather than the
-        // single-candidate short-circuit every other tier test relies on.
-        final GuessRepository.AllTimeStatsRow streaker = allTimeRow("streaker", 100, 2.0);
-        final GuessRepository.AllTimeStatsRow improver = allTimeRow("improver", 100, 2.0);
-        stubAllTimeStats(streaker, improver);
-
+        // same time: "streaker" qualifies for DAY_STREAK and "improver" qualifies for
+        // MOST_IMPROVED. This is the first test in the suite where qualifying.size() > 1,
+        // so it's the first to actually exercise the random draw in compute() rather than
+        // the single-candidate short-circuit every other tier test relies on.
+        stubAllTimeStats(allTimeRow("streaker", 100, 2.0), allTimeRow("improver", 100, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("streaker", today, 6)); // active 6-day streak, >= MIN_DAY_STREAK
         allDates.addAll(consecutiveDaysEnding("improver", today, 1)); // only played today — too short for DAY_STREAK
@@ -625,7 +503,6 @@ class PlayerSpotlightServiceTest {
 
         final LocalDate last30Start = today.minusDays(30);
         final LocalDate prior30Start = today.minusDays(60);
-
         final List<Guess> history = new ArrayList<>();
         for (int i = 0; i < 15; i++) history.add(guess("improver", last30Start.plusDays(i), 4));
         for (int i = 0; i < 15; i++) history.add(guess("improver", prior30Start.plusDays(i), 2));
@@ -641,10 +518,7 @@ class PlayerSpotlightServiceTest {
         //   its stubbed history also falls entirely outside HOT_STREAK's 14-day window.
         // - BEAT_THE_ODDS relies on findRoundAvgScoresInRange, left at setUp()'s default
         //   empty-list stub.
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
+        final PlayerSpotlight saved = compute();
 
         // Independently reproduce the documented lottery: qualifying tiers are collected
         // in compute()'s fixed evaluation order (DAY_STREAK before MOST_IMPROVED here),
@@ -656,8 +530,8 @@ class PlayerSpotlightServiceTest {
         final String expectedSteamId =
                 expectedType == PlayerSpotlightInsightType.DAY_STREAK ? "streaker" : "improver";
 
-        assertEquals(expectedType, captor.getValue().getInsightType());
-        assertEquals(expectedSteamId, captor.getValue().getSteamId());
+        assertEquals(expectedType, saved.getInsightType());
+        assertEquals(expectedSteamId, saved.getSteamId());
     }
 
     @Test
@@ -666,10 +540,7 @@ class PlayerSpotlightServiceTest {
         // ("streaker" qualifies for DAY_STREAK, "improver" for MOST_IMPROVED), but DAY_STREAK was
         // already featured yesterday. The cooldown should drop it from today's pool, leaving
         // MOST_IMPROVED as the only (and thus deterministic) winner — no need to replicate the RNG.
-        final GuessRepository.AllTimeStatsRow streaker = allTimeRow("streaker", 100, 2.0);
-        final GuessRepository.AllTimeStatsRow improver = allTimeRow("improver", 100, 2.0);
-        stubAllTimeStats(streaker, improver);
-
+        stubAllTimeStats(allTimeRow("streaker", 100, 2.0), allTimeRow("improver", 100, 2.0));
         final List<DateEntry> allDates = new ArrayList<>();
         allDates.addAll(consecutiveDaysEnding("streaker", today, 6));
         allDates.addAll(consecutiveDaysEnding("improver", today, 1));
@@ -682,46 +553,22 @@ class PlayerSpotlightServiceTest {
         for (int i = 0; i < 15; i++) history.add(guess("improver", prior30Start.plusDays(i), 2));
         stubRecentHistory(history);
 
-        final PlayerSpotlight recentDayStreak = new PlayerSpotlight();
-        recentDayStreak.setGameDate(today.minusDays(1));
-        recentDayStreak.setSteamId("someoneElse");
-        recentDayStreak.setInsightType(PlayerSpotlightInsightType.DAY_STREAK);
-        recentDayStreak.setHeadline("On a hot streak!");
-        recentDayStreak.setDetail("On a 6-day streak of playing every day.");
-        when(playerSpotlightRepository.findByGameDateBetween(any(), any())).thenReturn(List.of(recentDayStreak));
+        when(playerSpotlightRepository.findByGameDateBetween(any(), any()))
+                .thenReturn(List.of(yesterdaySpotlight("someoneElse", PlayerSpotlightInsightType.DAY_STREAK)));
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals(PlayerSpotlightInsightType.MOST_IMPROVED, captor.getValue().getInsightType());
-        assertEquals("improver", captor.getValue().getSteamId());
+        assertWinner("improver", PlayerSpotlightInsightType.MOST_IMPROVED);
     }
 
     @Test
     void cooldownIsIgnoredWhenExcludingTheOnlyQualifyingTierWouldLeaveNoSpotlight() {
-        final GuessRepository.AllTimeStatsRow streaker = allTimeRow("streaker", 100, 2.0);
-        stubAllTimeStats(streaker);
-
-        final List<DateEntry> dates = consecutiveDaysEnding("streaker", today, 6);
-        stubStreakStats(dates);
-
+        stubAllTimeStats(allTimeRow("streaker", 100, 2.0));
+        stubStreakStats(consecutiveDaysEnding("streaker", today, 6));
         // DAY_STREAK is the only qualifying tier today, but it was also featured yesterday.
         // The cooldown must not suppress the entire competitive pool just to enforce variety.
-        final PlayerSpotlight recentDayStreak = new PlayerSpotlight();
-        recentDayStreak.setGameDate(today.minusDays(1));
-        recentDayStreak.setSteamId("streaker");
-        recentDayStreak.setInsightType(PlayerSpotlightInsightType.DAY_STREAK);
-        recentDayStreak.setHeadline("On a hot streak!");
-        recentDayStreak.setDetail("On a 5-day streak of playing every day.");
-        when(playerSpotlightRepository.findByGameDateBetween(any(), any())).thenReturn(List.of(recentDayStreak));
+        when(playerSpotlightRepository.findByGameDateBetween(any(), any()))
+                .thenReturn(List.of(yesterdaySpotlight("streaker", PlayerSpotlightInsightType.DAY_STREAK)));
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals(PlayerSpotlightInsightType.DAY_STREAK, captor.getValue().getInsightType());
-        assertEquals("streaker", captor.getValue().getSteamId());
+        assertWinner("streaker", PlayerSpotlightInsightType.DAY_STREAK);
     }
 
     @Test
@@ -751,70 +598,38 @@ class PlayerSpotlightServiceTest {
 
     @Test
     void fallsBackToWeeklyAchievementWhenNoCompetitiveTierQualifies() {
-        final GuessRepository.AllTimeStatsRow achiever = allTimeRow("achiever", 100, 2.0);
-        stubAllTimeStats(achiever);
-
-        final List<DateEntry> dates = consecutiveDaysEnding("achiever", today, 1);
-        stubStreakStats(dates);
+        stubAllTimeStats(allTimeRow("achiever", 100, 2.0));
+        stubStreakStats(consecutiveDaysEnding("achiever", today, 1));
 
         final StatisticsService.UserLabel label = new StatisticsService.UserLabel(
                 "achiever", StatisticsService.UserAchievement.SHARPSHOOTER, null, 4.2, null, null, null);
         when(statisticsService.getUserAchievementsWeekly()).thenReturn(List.of(label));
 
-        service.computeAndPersistForToday();
+        final PlayerSpotlight saved = compute();
 
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals("achiever", captor.getValue().getSteamId());
-        assertEquals(PlayerSpotlightInsightType.WEEKLY_ACHIEVEMENT, captor.getValue().getInsightType());
+        assertEquals("achiever", saved.getSteamId());
+        assertEquals(PlayerSpotlightInsightType.WEEKLY_ACHIEVEMENT, saved.getInsightType());
     }
 
-    @Test
-    void milestoneTierUsesNiceNumberFramingWhenRoundsAreCloseToAMilestone() {
-        final GuessRepository.AllTimeStatsRow almostCentury = mock(GuessRepository.AllTimeStatsRow.class);
-        when(almostCentury.getSteamId()).thenReturn("almostCentury");
-        when(almostCentury.getRounds()).thenReturn(98L);
-        when(almostCentury.getAvgPoints()).thenReturn(2.0);
-        when(almostCentury.getTotalPoints()).thenReturn(400L);
-        stubAllTimeStats(almostCentury);
+    @ParameterizedTest
+    @MethodSource("milestoneCases")
+    void milestoneTierUsesNiceNumberFramingNearMilestones(String steamId, long rounds, long totalPoints,
+                                                          long milestone, String unit, long remaining) {
+        stubAllTimeStats(allTimeRow(steamId, rounds, 2.0, totalPoints));
+        stubStreakStats(consecutiveDaysEnding(steamId, today, 1));
 
-        final List<DateEntry> dates = consecutiveDaysEnding("almostCentury", today, 1);
-        stubStreakStats(dates);
+        final PlayerSpotlight saved = compute();
 
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals(PlayerSpotlightInsightType.MILESTONE, captor.getValue().getInsightType());
+        assertEquals(PlayerSpotlightInsightType.MILESTONE, saved.getInsightType());
         final List<String> possibleDetails = PlayerSpotlightService.MILESTONE_CLOSING_IN_DETAILS.stream()
-                .map(template -> String.format(template, 100L, "rounds", 2L))
+                .map(template -> String.format(template, milestone, unit, remaining))
                 .toList();
-        assertTrue(possibleDetails.contains(captor.getValue().getDetail()));
+        assertTrue(possibleDetails.contains(saved.getDetail()));
     }
 
-    @Test
-    void milestoneTierUsesNiceNumberFramingWhenLifetimePointsAreCloseToAMilestone() {
-        // Rounds (150) sit far from any ROUND_MILESTONES entry, so this only passes
-        // if the lifetime-points branch (checked via .or(...) after the rounds check)
-        // is actually reached and correctly formatted.
-        final GuessRepository.AllTimeStatsRow almostThousandPoints = mock(GuessRepository.AllTimeStatsRow.class);
-        when(almostThousandPoints.getSteamId()).thenReturn("almostThousandPoints");
-        when(almostThousandPoints.getRounds()).thenReturn(150L);
-        when(almostThousandPoints.getAvgPoints()).thenReturn(2.0);
-        when(almostThousandPoints.getTotalPoints()).thenReturn(995L);
-        stubAllTimeStats(almostThousandPoints);
-
-        final List<DateEntry> dates = consecutiveDaysEnding("almostThousandPoints", today, 1);
-        stubStreakStats(dates);
-
-        service.computeAndPersistForToday();
-
-        final ArgumentCaptor<PlayerSpotlight> captor = ArgumentCaptor.forClass(PlayerSpotlight.class);
-        verify(playerSpotlightRepository).save(captor.capture());
-        assertEquals(PlayerSpotlightInsightType.MILESTONE, captor.getValue().getInsightType());
-        final List<String> possibleDetails = PlayerSpotlightService.MILESTONE_CLOSING_IN_DETAILS.stream()
-                .map(template -> String.format(template, 1000L, "lifetime points", 5L))
-                .toList();
-        assertTrue(possibleDetails.contains(captor.getValue().getDetail()));
+    private static Stream<Arguments> milestoneCases() {
+        return Stream.of(
+                Arguments.of("almostCentury", 98L, 400L, 100L, "rounds", 2L),
+                Arguments.of("almostThousandPoints", 150L, 995L, 1000L, "lifetime points", 5L));
     }
 }

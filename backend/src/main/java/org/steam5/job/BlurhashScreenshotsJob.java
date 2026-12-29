@@ -1,8 +1,8 @@
 package org.steam5.job;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.*;
-import org.springframework.context.annotation.Bean;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.steam5.config.JobsConfig;
@@ -21,7 +21,8 @@ import java.util.Set;
 @Component
 @Slf4j
 @DisallowConcurrentExecution
-public class BlurhashScreenshotsJob implements Job {
+@RequiredArgsConstructor
+public class BlurhashScreenshotsJob extends SteamJob {
 
     private static final String CURSOR_ID = "blurhash_screenshots";
 
@@ -30,18 +31,6 @@ public class BlurhashScreenshotsJob implements Job {
     private final DomainCacheEvictor cacheEvictor;
     private final JobsConfig jobsConfig;
     private final IngestStateRepository ingestStateRepository;
-
-    public BlurhashScreenshotsJob(final BlurhashService service,
-                                  final ScreenshotRepository screenshotRepository,
-                                  final DomainCacheEvictor cacheEvictor,
-                                  final JobsConfig jobsConfig,
-                                  final IngestStateRepository ingestStateRepository) {
-        this.service = service;
-        this.screenshotRepository = screenshotRepository;
-        this.cacheEvictor = cacheEvictor;
-        this.jobsConfig = jobsConfig;
-        this.ingestStateRepository = ingestStateRepository;
-    }
 
     /**
      * Encodes missing screenshots for a given application into BlurHash format.
@@ -52,8 +41,6 @@ public class BlurhashScreenshotsJob implements Job {
      * the BlurhashService to generate compact image representations. The encoded
      * data is then stored in the database.
      *
-     * @param appId The unique identifier of the application whose screenshots need to be processed.
-     * @return The total number of successfully encoded screenshots for the specified application ID.
      */
     int encodeForApp(Long appId) {
         int scanned = 0, encoded = 0, failed = 0;
@@ -69,22 +56,18 @@ public class BlurhashScreenshotsJob implements Job {
     }
 
     @Override
-    public void execute(JobExecutionContext context) throws JobExecutionException {
+    protected void executeJob(JobExecutionContext context) {
 
         // When executed programmatically, we can optionally specify an appId to limit the scope of the job.
         final Object appIdObj = context.getMergedJobDataMap() != null ? context.getMergedJobDataMap().get("appId") : null;
         if (appIdObj != null) {
             final Long appId = toLong(appIdObj);
             if (appId != null) {
-                try {
-                    int encoded = encodeForApp(appId);
-                    if (encoded > 0) {
-                        cacheEvictor.evictAppDetail(appId);
-                    }
-                    log.info("Targeted BlurhashScreenshotsJob finished for appId={} encoded={}", appId, encoded);
-                } catch (Exception e) {
-                    throw new JobExecutionException(e, false);
+                int encoded = encodeForApp(appId);
+                if (encoded > 0) {
+                    cacheEvictor.evictAppDetail(appId);
                 }
+                log.info("Targeted BlurhashScreenshotsJob finished for appId={} encoded={}", appId, encoded);
                 return;
             }
         }
@@ -96,11 +79,6 @@ public class BlurhashScreenshotsJob implements Job {
         final int batchLimit = Math.max(1, jobsConfig.getBlurhash().getBatchLimit());
         try {
             final int pageSize = 10; // small batch to limit memory
-            // Persisted keyset cursor. A local 0 made every run restart at the head of
-            // the queue: rows whose image can never be encoded stay eligible (their
-            // blurhash columns stay null), so once batchLimit of them sat at the front
-            // every run spent its whole batch on them, encoded nothing, and starved
-            // every later screenshot silently.
             long cursorId = ingestStateRepository.findById(CURSOR_ID)
                     .map(IngestState::getLastAppId)
                     .orElse(0L);
@@ -109,8 +87,6 @@ public class BlurhashScreenshotsJob implements Job {
             while (more && scanned < batchLimit) {
                 final List<Screenshot> batch = screenshotRepository.findPageWithoutBlurhash(cursorId, PageRequest.of(0, pageSize));
                 if (batch.isEmpty()) {
-                    // Reached the end of the queue: reset so the next pass retries the
-                    // rows that could not be encoded this time.
                     if (cursorId > 0L) {
                         ingestStateRepository.upsert(CURSOR_ID, 0L, OffsetDateTime.now());
                     }
@@ -123,9 +99,7 @@ public class BlurhashScreenshotsJob implements Job {
                     }
                     scanned++;
                     processedInPage++;
-                    cursorId = screenshot.getId(); // advance cursor to last scanned screenshot
-                    // Persist as it advances, including for rows that fail to encode, so a
-                    // permanently failing row cannot block the head of the queue next run.
+                    cursorId = screenshot.getId();
                     ingestStateRepository.upsert(CURSOR_ID, cursorId, OffsetDateTime.now());
                     if (screenshot.getAppId() != null) {
                         processedAppIds.add(screenshot.getAppId().getAppId());
@@ -135,8 +109,6 @@ public class BlurhashScreenshotsJob implements Job {
                     failed += c.failed;
                 }
                 if (batch.size() < pageSize && processedInPage == batch.size()) {
-                    // A short page consumed in full means the queue is exhausted even though we
-                    // never saw an empty page; reset now so the next run does not start past the end.
                     if (cursorId > 0L) {
                         ingestStateRepository.upsert(CURSOR_ID, 0L, OffsetDateTime.now());
                     }
@@ -148,20 +120,12 @@ public class BlurhashScreenshotsJob implements Job {
             if (scanned >= batchLimit && !exhaustedShortPage) {
                 log.info("BlurhashScreenshotsJob batch limit reached ({}); remaining work deferred to next run", batchLimit);
             }
-        } catch (Exception e) {
-            log.error("BlurhashScreenshotsJob execution error", e);
-            throw new JobExecutionException(e, false);
         } finally {
-            long ms = (System.nanoTime() - start) / 1_000_000L;
+            final long ms = (System.nanoTime() - start) / 1_000_000L;
             log.info("BlurhashScreenshotsJob finished scanned={} encoded={} failed={} batchLimit={} durationMs={}",
                     scanned, encoded, failed, batchLimit, ms);
-
-            // Clear game cache once so the FE can pull new screenshot blur data.
             if (encoded > 0) {
                 cacheEvictor.evictReviewGameState();
-                // Also evict each processed app's one-day detail cache entry so the freshly
-                // encoded screenshot blur data appears in cached app detail responses
-                // immediately instead of up to the 24h TTL (mirrors the targeted path).
                 for (final Long appId : processedAppIds) {
                     cacheEvictor.evictAppDetailEntry(appId);
                 }
@@ -179,59 +143,28 @@ public class BlurhashScreenshotsJob implements Job {
         return null;
     }
 
-    @Bean("BlurhashScreenshotsJob")
-    public JobDetail jobDetail() {
-        return JobBuilder.newJob()
-                .ofType(BlurhashScreenshotsJob.class)
-                .storeDurably()
-                .withIdentity("BlurhashScreenshotsJob")
-                .build();
-    }
-
-
-    /**
-     * Handles the encoding of screenshots to generate BlurHash representations for thumbnails and full images.
-     *
-     * This method checks if a screenshot requires processing by evaluating whether its thumbnail or full image
-     * paths are available and if their corresponding BlurHash values are not yet set. If conditions are met, it
-     * encodes the image data using the specified dimensions and updates the screenshot object with the generated
-     * BlurHash strings and optional PNG data URLs.
-     *
-     * @param screenshot The screenshot to be processed for encoding its images into BlurHash format.
-     * @return A Counters object indicating the number of successful encodings and failures encountered during processing.
-     */
     private Counters handleScreenshot(Screenshot screenshot) {
         final Counters counters = new Counters();
-        int encoded = 0;
-
-        // thumb
-        if ((screenshot.getBlurhashThumb() == null || screenshot.getBlurhashThumb().isBlank()) && screenshot.getPathThumbnail() != null && !screenshot.getPathThumbnail().isBlank()) {
-            final BlurhashService.Encoded enc = service.readAndEncode(screenshot.getPathThumbnail(), BlurhashService.Type.THUMBNAIL);
-            if (enc == null) {
-                counters.failed++;
-            } else {
-                screenshot.setBlurhashThumb(enc.hash());
-                if (enc.dataUrl() != null) screenshot.setBlurdataThumb(enc.dataUrl());
-                encoded++;
-            }
+        if (BlurhashJobSupport.needsEncode(screenshot.getBlurhashThumb(), screenshot.getPathThumbnail())) {
+            counters.encoded += BlurhashJobSupport.encode(
+                    () -> service.readAndEncode(screenshot.getPathThumbnail(), BlurhashService.Type.THUMBNAIL),
+                    enc -> {
+                        screenshot.setBlurhashThumb(enc.hash());
+                        if (enc.dataUrl() != null) screenshot.setBlurdataThumb(enc.dataUrl());
+                    },
+                    () -> counters.failed++);
         }
-
-        // full
-        if ((screenshot.getBlurhashFull() == null || screenshot.getBlurhashFull().isBlank()) && screenshot.getPathFull() != null && !screenshot.getPathFull().isBlank()) {
-            final BlurhashService.Encoded enc = service.readAndEncode(screenshot.getPathFull(), BlurhashService.Type.FULL);
-            if (enc == null) {
-                counters.failed++;
-            } else {
-                screenshot.setBlurhashFull(enc.hash());
-                if (enc.dataUrl() != null) screenshot.setBlurdataFull(enc.dataUrl());
-                encoded++;
-            }
+        if (BlurhashJobSupport.needsEncode(screenshot.getBlurhashFull(), screenshot.getPathFull())) {
+            counters.encoded += BlurhashJobSupport.encode(
+                    () -> service.readAndEncode(screenshot.getPathFull(), BlurhashService.Type.FULL),
+                    enc -> {
+                        screenshot.setBlurhashFull(enc.hash());
+                        if (enc.dataUrl() != null) screenshot.setBlurdataFull(enc.dataUrl());
+                    },
+                    () -> counters.failed++);
         }
-        if (encoded > 0) {
-            // Save before reporting success: a failed write must fail the job, not log a hash
-            // that was never persisted.
+        if (counters.encoded > 0) {
             screenshotRepository.save(screenshot);
-            counters.encoded = encoded;
         }
         return counters;
     }

@@ -1,6 +1,9 @@
 "use client";
 
 import React from "react";
+import {roundsInWindow} from "@/lib/rounds";
+import ChartGrid from "./ChartGrid";
+import PerfCard from "./PerfCard";
 
 type Round = { selectedBucket: string; actualBucket: string; date?: string };
 
@@ -19,19 +22,14 @@ function lastNDays(n: number, todayUtc: string): string[] {
 
 export default function RollingHitRateSpark({rounds, todayUtc}: { rounds: Round[]; todayUtc: string }): React.ReactElement {
     const days = lastNDays(DAYS_WINDOW, todayUtc);
+    const windowRounds = roundsInWindow(rounds, DAYS_WINDOW, todayUtc);
     const width = 600;
     const height = 140;
     const padding = 24;
 
     const daily = (() => {
-        if (rounds.length === 0) {
-            return days.map(date => ({date, hits: 0, total: 0}));
-        }
-        const firstDay = days[0];
-        const lastDay = days[days.length - 1];
         const grouped = new Map<string, {date: string; hits: number; total: number}>();
-        for (const round of rounds) {
-            if (!round.date || round.date < firstDay || round.date > lastDay) continue;
+        for (const round of windowRounds) {
             const entry = grouped.get(round.date) ?? {date: round.date, hits: 0, total: 0};
             entry.total += 1;
             if (round.selectedBucket === round.actualBucket) entry.hits += 1;
@@ -77,18 +75,13 @@ export default function RollingHitRateSpark({rounds, todayUtc}: { rounds: Round[
     if (current.length > 0) segments.push(current.join(' '));
 
     return (
-        <div className="perf-card">
-            <div className="perf-card__title">Hit rate (rolling last {DAYS_WINDOW} days)</div>
+        <PerfCard title={`Hit rate (rolling last ${DAYS_WINDOW} days)`}>
             {!hasData ? (
                 <p className="text-muted">No data</p>
             ) : (
             <svg viewBox={`0 0 ${width} ${height}`} className="perf-spark" role="img" aria-label={`Rolling hit rate over the last ${DAYS_WINDOW} days: min ${Math.min(...dataValues)}%, max ${Math.max(...dataValues)}%, latest ${dataValues[dataValues.length - 1]}%`}>
-                {([0,25,50,75,100] as const).map(p => (
-                    <g key={p}>
-                        <line x1={padding} x2={width - padding} y1={y(p)} y2={y(p)} stroke="var(--color-border)" strokeOpacity="0.5" strokeWidth="1" />
-                        <text x={padding - 4} y={y(p) + 3} fontSize="16" fill="var(--color-muted)" textAnchor="end">{p}%</text>
-                    </g>
-                ))}
+                <ChartGrid values={[0, 25, 50, 75, 100]} x1={padding} x2={width - padding} y={y}
+                           labelX={padding - 4} fontSize={16} label={v => `${v}%`} />
                 <defs>
                     <clipPath id="sparkClip">
                         <rect x={padding} y={0} width={width - padding * 2} height={height} />
@@ -115,6 +108,6 @@ export default function RollingHitRateSpark({rounds, todayUtc}: { rounds: Round[
                 })()}
             </svg>
             )}
-        </div>
+        </PerfCard>
     );
 }

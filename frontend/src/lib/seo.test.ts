@@ -1,5 +1,39 @@
 import {describe, expect, it} from 'vitest';
-import {buildBreadcrumbJsonLd, genericCardLines, SITE_BASE} from './seo';
+import {buildBreadcrumbJsonLd, genericCardLines, pageMetadata, SITE_BASE} from './seo';
+
+describe('pageMetadata', () => {
+    it('shares title, description, and image across Open Graph and Twitter', () => {
+        const metadata = pageMetadata({
+            title: 'Title',
+            description: 'Description',
+            path: '/path',
+            keywords: ['keyword'],
+        });
+
+        expect(metadata).toMatchObject({
+            title: 'Title',
+            description: 'Description',
+            keywords: ['keyword'],
+            alternates: {canonical: '/path'},
+            openGraph: {title: 'Title', description: 'Description', url: '/path', images: ['/og']},
+            twitter: {card: 'summary_large_image', title: 'Title', description: 'Description', images: ['/og']},
+        });
+    });
+
+    it('supports social copy overrides and omitting Twitter metadata', () => {
+        const metadata = pageMetadata({
+            title: 'Title',
+            description: 'Description',
+            path: '/path',
+            socialTitle: 'Social title',
+            socialDescription: 'Social description',
+            twitter: false,
+        });
+
+        expect(metadata.twitter).toBeUndefined();
+        expect(metadata.openGraph).toMatchObject({title: 'Social title', description: 'Social description'});
+    });
+});
 
 describe('buildBreadcrumbJsonLd', () => {
     it('produces a schema.org BreadcrumbList with 1-based positions', () => {

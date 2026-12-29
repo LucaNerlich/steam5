@@ -7,72 +7,22 @@ import "@/styles/components/yearRewind.css";
 import PerformanceSection from "@/components/PerformanceSection";
 import {formatDate, ordinal, placementTier} from "@/lib/format";
 import {flattenDayRounds} from "@/lib/rounds";
-import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS } from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 import {formatAwardMetric} from "@/lib/seasons";
 import {fetchLeaderboardData} from "@/lib/leaderboard";
-import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
+import {INSIGHT_EMOJI} from "@/lib/insights";
+import {pageMetadata} from "@/lib/seo";
 import {Routes} from "../../routes";
-import {fetchRewindList} from "@/lib/yearRewind";
-
-type ProfileResponse = {
-    steamId: string;
-    personaName?: string | null;
-    avatar?: string | null;
-    avatarBlurdata?: string | null;
-    profileUrl?: string | null;
-    stats: {
-        totalPoints: number;
-        rounds: number;
-        hits: number;
-        tooHigh: number;
-        tooLow: number;
-        avgPoints: number;
-        perfectDays: number;
-    };
-    streaks: {
-        current: number;
-        longest: number;
-    };
-    days: Array<{
-        date: string;
-        rounds: Array<{
-            roundIndex: number;
-            appId: number;
-            appName?: string;
-            selectedBucket: string;
-            actualBucket: string;
-            points: number;
-        }>;
-    }>;
-    awards: Array<{
-        seasonId: number;
-        seasonNumber: number;
-        seasonStart: string;
-        seasonEnd: string;
-        category: string;
-        categoryLabel: string;
-        placementLevel: number;
-        metricValue: number;
-        tiebreakRoll?: number | null;
-    }>;
-    spotlights: Array<{
-        gameDate: string;
-        insightType: InsightType;
-        headline: string;
-        detail: string;
-        statLabel?: string | null;
-        statValue?: number | null;
-    }>;
-};
+import {fetchRewindList, type ProfileAward, type ProfileResponse} from "@/lib/yearRewind";
 
 export default async function ProfilePage({params}: { params: { steamId: string } }) {
     const {steamId} = await params;
-    const res = await fetch(`${backend}/api/profile/${encodeURIComponent(steamId)}`, { signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), next: { revalidate: 300, tags: [
-                `profile:${steamId}`
-            ] } });
-    if (res.status === 404) return notFound();
-    if (!res.ok) throw new Error(`Failed to load profile: ${res.status}`);
-    const data = await res.json() as ProfileResponse;
+    const {data, status} = await fetchBackendJson<ProfileResponse>(
+        `/api/profile/${encodeURIComponent(steamId)}`,
+        {revalidate: 300, tags: [`profile:${steamId}`]},
+    );
+    if (status === 404) return notFound();
+    if (!data) throw new Error(`Failed to load profile: ${status}`);
 
     const name = data.personaName || data.steamId;
     const allDays = (data.days || []);
@@ -224,7 +174,7 @@ export default async function ProfilePage({params}: { params: { steamId: string 
                             <article key={day.date} className="profile__day">
                                 <h3 className="profile__day-title">{day.date}</h3>
                                 <div className="profile__table-wrap">
-                                    <table className="profile__table">
+                                    <table className="profile__table" aria-label={`Rounds for ${day.date}`}>
                                         <thead>
                                         <tr>
                                             <th scope="col">Game</th>
@@ -236,49 +186,21 @@ export default async function ProfilePage({params}: { params: { steamId: string 
                                         <tbody>
                                         {day.rounds.map(r => (
                                             <tr key={r.roundIndex}>
-                                                <td className="profile__game">
+                                                <td className="profile__game" data-label="Game">
                                                     <a href={`https://store.steampowered.com/app/${r.appId}`}
                                                        target="_blank" rel="noopener noreferrer">
                                                         {r.appName || r.appId}
                                                     </a>
                                                 </td>
-                                                <td
+                                                <td data-label="Selected"
                                                     className={r.selectedBucket === r.actualBucket ? 'is-correct' : undefined}>{r.selectedBucket}</td>
-                                                <td
+                                                <td data-label="Actual"
                                                     className={r.selectedBucket === r.actualBucket ? 'is-correct' : undefined}>{r.actualBucket}</td>
-                                                <td className="num">{r.points}</td>
+                                                <td className="num" data-label="Points">{r.points}</td>
                                             </tr>
                                         ))}
                                         </tbody>
                                     </table>
-                                </div>
-                                <div className="profile__mobile-list" aria-label={`Rounds for ${day.date}`}>
-                                    {day.rounds.map(r => (
-                                        <div className="profile__mobile-card" key={r.roundIndex}>
-                                            <div className="profile__mobile-row">
-                                                <span className="label">Game</span>
-                                                <span className="value profile__game">
-                                                    <a href={`https://store.steampowered.com/app/${r.appId}`} target="_blank" rel="noopener noreferrer">
-                                                        {r.appName || r.appId}
-                                                    </a>
-                                                </span>
-                                            </div>
-                                            <div
-                                                className={"profile__mobile-row" + (r.selectedBucket === r.actualBucket ? ' is-correct' : '')}>
-                                                <span className="label">Selected</span>
-                                                <span className="value">{r.selectedBucket}</span>
-                                            </div>
-                                            <div
-                                                className={"profile__mobile-row" + (r.selectedBucket === r.actualBucket ? ' is-correct' : '')}>
-                                                <span className="label">Actual</span>
-                                                <span className="value">{r.actualBucket}</span>
-                                            </div>
-                                            <div className="profile__mobile-row">
-                                                <span className="label">Points</span>
-                                                <span className="value strong">{r.points}</span>
-                                            </div>
-                                        </div>
-                                    ))}
                                 </div>
                             </article>
                         ))
@@ -294,10 +216,10 @@ type AwardSeason = {
     seasonNumber: number;
     seasonStart: string;
     seasonEnd: string;
-    awards: ProfileResponse["awards"];
+    awards: ProfileAward[];
 };
 
-function groupAwardsBySeason(awards: ProfileResponse["awards"]): AwardSeason[] {
+function groupAwardsBySeason(awards: ProfileAward[]): AwardSeason[] {
     if (!awards || awards.length === 0) return [];
     const grouped = new Map<number, AwardSeason>();
     awards.forEach(award => {
@@ -322,22 +244,19 @@ export const revalidate = 300;
 export async function generateMetadata({params}: { params: { steamId: string } }): Promise<Metadata> {
     const {steamId} = await params;
     let name: string = steamId;
-    try {
-        const res = await fetch(`${backend}/api/profile/${encodeURIComponent(steamId)}`, { signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), next: { revalidate: 300 } });
-        if (res.ok) {
-            const data = await res.json() as ProfileResponse;
-            name = data.personaName && data.personaName.trim() ? data.personaName : steamId;
-        }
-    } catch {
-        // ignore
-    }
+    const {data} = await fetchBackendJson<ProfileResponse>(
+        `/api/profile/${encodeURIComponent(steamId)}`,
+        {revalidate: 300},
+    );
+    if (data?.personaName?.trim()) name = data.personaName;
     const title = `${name} — Profile`;
     const description = `Achievements, daily performance, and season awards for ${name} in Steam5 Review Guesser.`;
     const path = `/profile/${encodeURIComponent(steamId)}`;
     const ogImage = `/og?variant=profile&steamId=${encodeURIComponent(steamId)}`;
-    return {
+    return pageMetadata({
         title,
         description,
+        path,
         keywords: [
             'Steam',
             'profile',
@@ -349,20 +268,8 @@ export async function generateMetadata({params}: { params: { steamId: string } }
             'performance',
             name
         ],
-        alternates: { canonical: path },
-        openGraph: {
-            title,
-            description,
-            url: path,
-            images: [ogImage],
-        },
-        twitter: {
-            card: 'summary_large_image',
-            title,
-            description,
-            images: [ogImage],
-        },
-    };
+        images: [ogImage],
+    });
 }
 
 

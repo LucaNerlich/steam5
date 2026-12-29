@@ -71,8 +71,8 @@ public class StatisticsController {
     }
 
     @GetMapping(value = "/reviews/buckets", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<List<StatisticsService.Bucket>> reviewBuckets(@RequestParam(name = "mode", defaultValue = "LOG_SPACE") StatisticsService.BucketMode mode) {
-        final List<StatisticsService.Bucket> result = statisticsService.reviewBuckets(mode);
+    public ResponseEntity<List<org.steam5.repository.ReviewsBucketRepository.Bucket>> reviewBuckets(@RequestParam(name = "mode", defaultValue = "LOG_SPACE") StatisticsService.BucketMode mode) {
+        final List<org.steam5.repository.ReviewsBucketRepository.Bucket> result = statisticsService.reviewBuckets(mode);
         return ResponseEntity.ok()
                 .header("Cache-Control", "public, s-maxage=604800, max-age=86400, stale-while-revalidate=604800")
                 .body(result);
@@ -134,8 +134,7 @@ public class StatisticsController {
         final List<StatisticsService.PerfectDayEntry> result = statisticsService.getPerfectDays();
         final ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
                 .header("Cache-Control", "public, s-maxage=3600, max-age=600");
-        refreshStateRepository.findById(LeaderboardType.PERFECT_DAYS)
-                .ifPresent(state -> builder.header("X-Leaderboard-Refreshed-At", state.getRefreshedAt().toString()));
+        RefreshedAtHeader.apply(builder, refreshStateRepository, LeaderboardType.PERFECT_DAYS);
         return builder.body(result);
     }
 
@@ -146,8 +145,7 @@ public class StatisticsController {
         final List<StatisticsService.HardestGame> result = statisticsService.getHardestGames(normalizedLimit);
         final ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
                 .header("Cache-Control", "public, s-maxage=3600, max-age=600");
-        refreshStateRepository.findById(LeaderboardType.HARDEST_GAMES)
-                .ifPresent(state -> builder.header("X-Leaderboard-Refreshed-At", state.getRefreshedAt().toString()));
+        RefreshedAtHeader.apply(builder, refreshStateRepository, LeaderboardType.HARDEST_GAMES);
         return builder.body(result);
     }
 }

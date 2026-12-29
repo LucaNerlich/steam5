@@ -30,16 +30,6 @@
     justify-content: flex-end;
 }
 
-.review-round__actions .share-inline {
-    display: inline-flex;
-}
-
-.review-round__share {
-    margin-top: 8px;
-    display: flex;
-    justify-content: flex-end;
-}
-
 /* Share copied indicator */
 .share-inline {
     position: relative;
@@ -100,8 +90,7 @@
     }
 
     .review-round__actions-primary,
-    .review-round__actions .share-inline,
-    .review-round__share .share-inline {
+    .review-round__actions .share-inline {
         width: 100%;
         margin-left: 0;
     }
@@ -115,8 +104,7 @@
     }
 
     .review-round__actions-primary .btn-cta,
-    .review-round__actions .share-inline .btn-success,
-    .review-round__share .share-inline .btn-success {
+    .review-round__actions .share-inline .btn-success {
         width: 100%;
         justify-content: center;
         text-align: center;
@@ -125,11 +113,6 @@
 
     .review-round__actions .review-round__summary {
         justify-content: center;
-    }
-
-    .review-round__share {
-        width: 100%;
-        justify-content: stretch;
     }
 
     .share-inline .share-copied {
