@@ -53,9 +53,6 @@ type AuthWarningGate = {
  * imperative scratch data read only by the modal's button handlers, never
  * rendered, so it must not trigger renders.
  *
- * @param signedIn - Cached auth state from AuthContext (null while loading).
- * @param refreshAuth - Re-syncs the AuthContext with the server.
- * @param submitGuess - Performs the actual guess submission.
  */
 export default function useAuthWarningGate(
     signedIn: boolean | null,

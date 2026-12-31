@@ -1,5 +1,6 @@
 package org.steam5.service;
 
+import org.steam5.domain.LeaderboardType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.steam5.domain.Guess;
@@ -7,6 +8,7 @@ import org.steam5.domain.User;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.LeaderboardMvRepository;
 import org.steam5.repository.UserRepository;
+import org.steam5.testsupport.Projections;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -16,8 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class LeaderboardServiceTest {
@@ -35,6 +37,22 @@ class LeaderboardServiceTest {
         service = new LeaderboardService(guessRepository, userRepository, leaderboardMvRepository);
     }
 
+    private static LeaderboardMvRepository.LeaderboardMvRow row(String steamId, long totalPoints, long rounds,
+                                                                long hits, long flops, long tooHigh, long tooLow,
+                                                                double avgPoints, String personaName) {
+        return Projections.of(LeaderboardMvRepository.LeaderboardMvRow.class,
+                "steamId", steamId, "totalPoints", totalPoints, "rounds", rounds, "hits", hits,
+                "flops", flops, "tooHigh", tooHigh, "tooLow", tooLow, "avgPoints", avgPoints,
+                "personaName", personaName);
+    }
+
+    private static User user(String steamId, String personaName) {
+        User user = new User();
+        user.setSteamId(steamId);
+        user.setPersonaName(personaName);
+        return user;
+    }
+
     @Test
     void buildLeaderboard_returnsAggregatedLeaders() {
         LocalDate asOfDate = LocalDate.now();
@@ -43,10 +61,7 @@ class LeaderboardServiceTest {
         Guess g3 = new Guess(3L, "u2", asOfDate, 1, 300L, "1001-10000", "101-1000", 1, OffsetDateTime.now());
         List<Guess> guesses = List.of(g1, g2, g3);
 
-        User u1 = new User();
-        u1.setSteamId("u1");
-        u1.setPersonaName("User One");
-        when(userRepository.findAllById(any())).thenReturn(List.of(u1));
+        when(userRepository.findAllById(any())).thenReturn(List.of(user("u1", "User One")));
 
         List<LeaderboardService.LeaderEntry> result = service.buildLeaderboard(guesses, asOfDate);
 
@@ -88,13 +103,7 @@ class LeaderboardServiceTest {
         Guess g2 = new Guess(2L, "u1", asOfDate, 1, 100L, "1-100", "1-100", 5, OffsetDateTime.now());
         List<Guess> guesses = List.of(g1, g2);
 
-        User user1 = new User();
-        user1.setSteamId("u1");
-        user1.setPersonaName("User One");
-        User user2 = new User();
-        user2.setSteamId("u2");
-        user2.setPersonaName("User Two");
-        when(userRepository.findAllById(any())).thenReturn(List.of(user1, user2));
+        when(userRepository.findAllById(any())).thenReturn(List.of(user("u1", "User One"), user("u2", "User Two")));
 
         List<LeaderboardService.LeaderEntry> result = service.buildLeaderboard(guesses, asOfDate);
 
@@ -110,33 +119,17 @@ class LeaderboardServiceTest {
     void buildAllTimeLeaderboard_returnsAggregatedLeaders() {
         // all-time aggregates come from mv_leaderboard_all_time, pre-ordered by total points
         // descending (see mv-leaderboard-all-time.sql) — not walked from raw Guess rows.
-        final LeaderboardMvRepository.LeaderboardMvRow r1 = mock(LeaderboardMvRepository.LeaderboardMvRow.class);
-        when(r1.getSteamId()).thenReturn("u1");
-        when(r1.getTotalPoints()).thenReturn(5L);
-        when(r1.getRounds()).thenReturn(1L);
-        when(r1.getHits()).thenReturn(1L);
-        when(r1.getFlops()).thenReturn(0L);
-        when(r1.getTooHigh()).thenReturn(0L);
-        when(r1.getTooLow()).thenReturn(0L);
-        when(r1.getAvgPoints()).thenReturn(5.0);
-        when(r1.getPersonaName()).thenReturn("User One");
-
-        final LeaderboardMvRepository.LeaderboardMvRow r2 = mock(LeaderboardMvRepository.LeaderboardMvRow.class);
-        when(r2.getSteamId()).thenReturn("u2");
-        when(r2.getTotalPoints()).thenReturn(1L);
-        when(r2.getRounds()).thenReturn(1L);
-        when(r2.getHits()).thenReturn(0L);
-        when(r2.getFlops()).thenReturn(0L);
-        when(r2.getTooHigh()).thenReturn(1L);
-        when(r2.getTooLow()).thenReturn(0L);
-        when(r2.getAvgPoints()).thenReturn(1.0);
-        // r2.getPersonaName() intentionally left unstubbed (null) — exercises the steamId fallback
+        final LeaderboardMvRepository.LeaderboardMvRow r1 =
+                row("u1", 5L, 1L, 1L, 0L, 0L, 0L, 5.0, "User One");
+        // r2's personaName intentionally left null — exercises the steamId fallback
+        final LeaderboardMvRepository.LeaderboardMvRow r2 =
+                row("u2", 1L, 1L, 0L, 0L, 1L, 0L, 1.0, null);
 
         when(leaderboardMvRepository.findAllTime()).thenReturn(List.of(r1, r2));
         // The streak query is intentionally left unstubbed —
         // Mockito's empty-list default exercises the null-safe streak fallback path.
 
-        List<LeaderboardService.LeaderEntry> result = service.buildAllTimeLeaderboard(LocalDate.now());
+        List<LeaderboardService.LeaderEntry> result = service.buildLeaderboard(LeaderboardType.ALL_TIME, LocalDate.now());
 
         assertEquals(2, result.size());
         assertEquals("u1", result.get(0).steamId());
@@ -150,24 +143,15 @@ class LeaderboardServiceTest {
     @Test
     void buildAllTimeLeaderboard_noRows_returnsEmptyList() {
         when(leaderboardMvRepository.findAllTime()).thenReturn(List.of());
-        assertEquals(List.of(), service.buildAllTimeLeaderboard(LocalDate.now()));
+        assertEquals(List.of(), service.buildLeaderboard(LeaderboardType.ALL_TIME, LocalDate.now()));
     }
 
     @Test
     void buildWeeklyLeaderboard_delegatesToWeeklyMv() {
-        final LeaderboardMvRepository.LeaderboardMvRow row = mock(LeaderboardMvRepository.LeaderboardMvRow.class);
-        when(row.getSteamId()).thenReturn("u1");
-        when(row.getTotalPoints()).thenReturn(7L);
-        when(row.getRounds()).thenReturn(2L);
-        when(row.getHits()).thenReturn(1L);
-        when(row.getFlops()).thenReturn(0L);
-        when(row.getTooHigh()).thenReturn(1L);
-        when(row.getTooLow()).thenReturn(0L);
-        when(row.getAvgPoints()).thenReturn(3.5);
+        when(leaderboardMvRepository.findWeekly())
+                .thenReturn(List.of(row("u1", 7L, 2L, 1L, 0L, 1L, 0L, 3.5, null)));
 
-        when(leaderboardMvRepository.findWeekly()).thenReturn(List.of(row));
-
-        List<LeaderboardService.LeaderEntry> result = service.buildWeeklyLeaderboard(LocalDate.now());
+        List<LeaderboardService.LeaderEntry> result = service.buildLeaderboard(LeaderboardType.WEEKLY, LocalDate.now());
 
         assertEquals(1, result.size());
         assertEquals("u1", result.get(0).steamId());
@@ -176,19 +160,10 @@ class LeaderboardServiceTest {
 
     @Test
     void buildSeasonLeaderboard_delegatesToSeasonMv() {
-        final LeaderboardMvRepository.LeaderboardMvRow row = mock(LeaderboardMvRepository.LeaderboardMvRow.class);
-        when(row.getSteamId()).thenReturn("u1");
-        when(row.getTotalPoints()).thenReturn(20L);
-        when(row.getRounds()).thenReturn(4L);
-        when(row.getHits()).thenReturn(2L);
-        when(row.getFlops()).thenReturn(1L);
-        when(row.getTooHigh()).thenReturn(1L);
-        when(row.getTooLow()).thenReturn(0L);
-        when(row.getAvgPoints()).thenReturn(5.0);
+        when(leaderboardMvRepository.findSeason())
+                .thenReturn(List.of(row("u1", 20L, 4L, 2L, 1L, 1L, 0L, 5.0, null)));
 
-        when(leaderboardMvRepository.findSeason()).thenReturn(List.of(row));
-
-        List<LeaderboardService.LeaderEntry> result = service.buildSeasonLeaderboard(LocalDate.now());
+        List<LeaderboardService.LeaderEntry> result = service.buildLeaderboard(LeaderboardType.SEASON, LocalDate.now());
 
         assertEquals(1, result.size());
         assertEquals("u1", result.get(0).steamId());
@@ -198,25 +173,14 @@ class LeaderboardServiceTest {
     @Test
     void buildAllTimeLeaderboard_countsTheFullStreakWithoutTruncatingIt() {
         final LocalDate asOf = LocalDate.of(2026, 10, 21);
-        final LeaderboardMvRepository.LeaderboardMvRow row = mock(LeaderboardMvRepository.LeaderboardMvRow.class);
-        when(row.getSteamId()).thenReturn("u1");
-        when(row.getTotalPoints()).thenReturn(10L);
-        when(row.getRounds()).thenReturn(2L);
-        when(row.getHits()).thenReturn(2L);
-        when(row.getFlops()).thenReturn(0L);
-        when(row.getTooHigh()).thenReturn(0L);
-        when(row.getTooLow()).thenReturn(0L);
-        when(row.getAvgPoints()).thenReturn(5.0);
-        when(leaderboardMvRepository.findAllTime()).thenReturn(List.of(row));
+        when(leaderboardMvRepository.findAllTime())
+                .thenReturn(List.of(row("u1", 10L, 2L, 2L, 0L, 0L, 0L, 5.0, null)));
+        when(guessRepository.findPlayerStreakStats(anyList(), eq(asOf))).thenReturn(List.of(
+                Projections.of(GuessRepository.PlayerStreakRow.class, "steamId", "u1", "currentStreak", 450)));
 
-        final GuessRepository.UserStreakRow streak = mock(GuessRepository.UserStreakRow.class);
-        when(streak.getSteamId()).thenReturn("u1");
-        when(streak.getCurrentStreak()).thenReturn(450);
-        when(guessRepository.findCurrentStreaks(anyList(), eq(asOf))).thenReturn(List.of(streak));
-
-        final List<LeaderboardService.LeaderEntry> result = service.buildAllTimeLeaderboard(asOf);
+        final List<LeaderboardService.LeaderEntry> result = service.buildLeaderboard(LeaderboardType.ALL_TIME, asOf);
 
         assertEquals(450, result.get(0).streak());
-        verify(guessRepository).findCurrentStreaks(anyList(), eq(asOf));
+        verify(guessRepository).findPlayerStreakStats(anyList(), eq(asOf));
     }
 }

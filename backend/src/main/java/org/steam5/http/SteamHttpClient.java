@@ -189,9 +189,6 @@ public class SteamHttpClient {
     /**
      * Reads at most {@code maxBytes} from {@code in}, failing when the stream holds more.
      *
-     * @param in       the response body stream
-     * @param maxBytes the largest body this client will buffer
-     * @return the body bytes
      * @throws IOException when the body exceeds {@code maxBytes} (or the stream fails)
      */
     /** Marks a body that exceeded the cap, so the caller can classify it without sniffing messages. */

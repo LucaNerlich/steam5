@@ -7,8 +7,6 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.steam5.domain.Comment;
 import org.steam5.domain.CommentModerator;
 import org.steam5.domain.CommentReaction;
@@ -82,7 +80,7 @@ public class CommentService {
         comment.setBody(body.trim());
         comment.setArchived(false);
         final Comment saved = commentRepository.save(comment);
-        evictCommentsForDayAfterCommit(gameDate);
+        DomainCacheEvictor.afterCommit(() -> cacheEvictor.evictCommentsForDay(gameDate));
         return toDto(saved, Map.of(), Set.of());
     }
 
@@ -99,38 +97,11 @@ public class CommentService {
         }
 
         final List<Long> commentIds = comments.stream().map(Comment::getId).toList();
-        final Map<Long, Map<ReactionType, Long>> countsByComment = new HashMap<>();
-        for (final CommentReactionRepository.ReactionCountRow row
-                : commentReactionRepository.countByCommentIds(commentIds)) {
-            countsByComment
-                    .computeIfAbsent(row.getCommentId(), id -> new EnumMap<>(ReactionType.class))
-                    .put(row.getReactionType(), row.getReactionCount());
-        }
-
-        final Map<Long, Set<ReactionType>> viewerReactionsByComment = new HashMap<>();
-        if (viewerSteamId != null && !viewerSteamId.isBlank()) {
-            for (final CommentReaction reaction
-                    : commentReactionRepository.findByComment_IdInAndSteamId(commentIds, viewerSteamId)) {
-                viewerReactionsByComment
-                        .computeIfAbsent(reaction.getComment().getId(), id -> new HashSet<>())
-                        .add(reaction.getReactionType());
-            }
-        }
-
-        final Map<Long, Map<ReactionType, List<String>>> reactorIdsByComment = new HashMap<>();
-        final Set<String> reactorSteamIds = new HashSet<>();
-        for (final CommentReaction row
-                : commentReactionRepository.findTopReactorsByCommentIds(commentIds, MAX_REACTORS_PER_TYPE)) {
-            reactorIdsByComment
-                    .computeIfAbsent(row.getComment().getId(), id -> new EnumMap<>(ReactionType.class))
-                    .computeIfAbsent(row.getReactionType(), type -> new ArrayList<>())
-                    .add(row.getSteamId());
-            reactorSteamIds.add(row.getSteamId());
-        }
+        final ReactionData reactions = loadReactionData(commentIds, viewerSteamId);
 
         final Set<String> authorIds = comments.stream().map(Comment::getSteamId).collect(Collectors.toSet());
         final Set<String> userIdsToResolve = new HashSet<>(authorIds);
-        userIdsToResolve.addAll(reactorSteamIds);
+        userIdsToResolve.addAll(reactions.reactorSteamIds());
         final Map<String, User> usersById = userRepository.findAllById(userIdsToResolve).stream()
                 .collect(Collectors.toMap(User::getSteamId, u -> u, (a, b) -> a));
 
@@ -138,10 +109,10 @@ public class CommentService {
         for (final Comment comment : comments) {
             result.add(toDto(
                     comment,
-                    countsByComment.getOrDefault(comment.getId(), Map.of()),
-                    viewerReactionsByComment.getOrDefault(comment.getId(), Set.of()),
+                    reactions.counts(comment.getId()),
+                    reactions.viewerHeld(comment.getId()),
                     usersById.get(comment.getSteamId()),
-                    reactorIdsByComment.getOrDefault(comment.getId(), Map.of()),
+                    reactions.reactorIds(comment.getId()),
                     usersById
             ));
         }
@@ -169,7 +140,7 @@ public class CommentService {
                     commentId, steamId, reactionType.name(), OffsetDateTime.now());
         }
 
-        evictCommentsForDayAfterCommit(comment.getGameDate());
+        DomainCacheEvictor.afterCommit(() -> cacheEvictor.evictCommentsForDay(comment.getGameDate()));
         return buildReactionDtos(commentId, steamId);
     }
 
@@ -198,7 +169,7 @@ public class CommentService {
         final String correlationId = MDC.get("correlationId");
         log.info("Archived comment: commentId={} correlationId={}",
                 commentId, correlationId != null ? correlationId : "n/a");
-        evictCommentsForDayAfterCommit(comment.getGameDate());
+        DomainCacheEvictor.afterCommit(() -> cacheEvictor.evictCommentsForDay(comment.getGameDate()));
     }
 
     /**
@@ -214,33 +185,71 @@ public class CommentService {
     /**
      * Builds reaction details for a comment, including counts, viewer state, and reactor display names.
      *
-     * @param commentId    the comment identifier
-     * @param viewerSteamId the Steam ID of the viewing user
-     * @return the reaction details for every reaction type
      */
     private List<ReactionDto> buildReactionDtos(final Long commentId, final String viewerSteamId) {
-        final Map<ReactionType, Long> counts = new EnumMap<>(ReactionType.class);
-        for (final CommentReactionRepository.ReactionCountRow row
-                : commentReactionRepository.countByCommentIds(List.of(commentId))) {
-            counts.put(row.getReactionType(), row.getReactionCount());
-        }
-        final Set<ReactionType> viewerHeld = new HashSet<>();
-        for (final CommentReaction reaction
-                : commentReactionRepository.findByComment_IdInAndSteamId(List.of(commentId), viewerSteamId)) {
-            viewerHeld.add(reaction.getReactionType());
-        }
-
-        final Map<ReactionType, List<String>> reactorIdsByType = new EnumMap<>(ReactionType.class);
-        final Set<String> reactorSteamIds = new HashSet<>();
-        for (final CommentReaction row
-                : commentReactionRepository.findTopReactorsByCommentIds(List.of(commentId), MAX_REACTORS_PER_TYPE)) {
-            reactorIdsByType.computeIfAbsent(row.getReactionType(), type -> new ArrayList<>()).add(row.getSteamId());
-            reactorSteamIds.add(row.getSteamId());
-        }
-        final Map<String, User> usersById = userRepository.findAllById(reactorSteamIds).stream()
+        final ReactionData reactions = loadReactionData(List.of(commentId), viewerSteamId);
+        final Map<String, User> usersById = userRepository.findAllById(reactions.reactorSteamIds()).stream()
                 .collect(Collectors.toMap(User::getSteamId, u -> u, (a, b) -> a));
+        return reactionDtos(
+                reactions.counts(commentId),
+                reactions.viewerHeld(commentId),
+                reactions.reactorIds(commentId),
+                usersById
+        );
+    }
 
-        return reactionDtos(counts, viewerHeld, reactorIdsByType, usersById);
+    private ReactionData loadReactionData(final List<Long> commentIds, final String viewerSteamId) {
+        final Map<Long, Map<ReactionType, Long>> countsByComment = new HashMap<>();
+        for (final CommentReactionRepository.ReactionCountRow row
+                : commentReactionRepository.countByCommentIds(commentIds)) {
+            countsByComment
+                    .computeIfAbsent(row.getCommentId(), id -> new EnumMap<>(ReactionType.class))
+                    .put(row.getReactionType(), row.getReactionCount());
+        }
+
+        final Map<Long, Set<ReactionType>> viewerHeldByComment = new HashMap<>();
+        if (viewerSteamId != null && !viewerSteamId.isBlank()) {
+            for (final CommentReaction reaction
+                    : commentReactionRepository.findByComment_IdInAndSteamId(commentIds, viewerSteamId)) {
+                viewerHeldByComment
+                        .computeIfAbsent(reaction.getComment().getId(), id -> new HashSet<>())
+                        .add(reaction.getReactionType());
+            }
+        }
+
+        final Map<Long, Map<ReactionType, List<String>>> reactorIdsByComment = new HashMap<>();
+        for (final CommentReaction row
+                : commentReactionRepository.findTopReactorsByCommentIds(commentIds, MAX_REACTORS_PER_TYPE)) {
+            reactorIdsByComment
+                    .computeIfAbsent(row.getComment().getId(), id -> new EnumMap<>(ReactionType.class))
+                    .computeIfAbsent(row.getReactionType(), type -> new ArrayList<>())
+                    .add(row.getSteamId());
+        }
+        return new ReactionData(countsByComment, viewerHeldByComment, reactorIdsByComment);
+    }
+
+    private record ReactionData(Map<Long, Map<ReactionType, Long>> countsByComment,
+                                Map<Long, Set<ReactionType>> viewerHeldByComment,
+                                Map<Long, Map<ReactionType, List<String>>> reactorIdsByComment) {
+
+        Map<ReactionType, Long> counts(final Long commentId) {
+            return countsByComment.getOrDefault(commentId, Map.of());
+        }
+
+        Set<ReactionType> viewerHeld(final Long commentId) {
+            return viewerHeldByComment.getOrDefault(commentId, Set.of());
+        }
+
+        Map<ReactionType, List<String>> reactorIds(final Long commentId) {
+            return reactorIdsByComment.getOrDefault(commentId, Map.of());
+        }
+
+        Set<String> reactorSteamIds() {
+            return reactorIdsByComment.values().stream()
+                    .flatMap(byType -> byType.values().stream())
+                    .flatMap(List::stream)
+                    .collect(Collectors.toSet());
+        }
     }
 
     private CommentDto toDto(final Comment comment,
@@ -253,13 +262,6 @@ public class CommentService {
     /**
      * Converts a comment and its associated author and reaction data into a comment DTO.
      *
-     * @param comment          the comment to convert
-     * @param counts           reaction counts grouped by reaction type
-     * @param viewerHeld      reaction types held by the current viewer
-     * @param user             the comment author's user record
-     * @param reactorIdsByType reactor identifiers grouped by reaction type
-     * @param usersById        users indexed by their identifiers
-     * @return the converted comment DTO
      */
     private CommentDto toDto(final Comment comment,
                              final Map<ReactionType, Long> counts,
@@ -281,7 +283,6 @@ public class CommentService {
      *
      * @param steamId the Steam identifier used when no user record is available
      * @param user    the user record, if available
-     * @return the author DTO with resolved display name and avatar
      */
     private static AuthorDto toAuthor(final String steamId, final User user) {
         if (user == null) {
@@ -298,11 +299,6 @@ public class CommentService {
     /**
      * Builds reaction DTOs for all available reaction types.
      *
-     * @param counts           reaction counts by type
-     * @param viewerHeld       reaction types held by the current viewer
-     * @param reactorIdsByType reactor Steam IDs grouped by reaction type
-     * @param usersById        users used to resolve reactor display names
-     * @return reaction DTOs containing counts, viewer state, and up to five reactor names per type
      */
     private static List<ReactionDto> reactionDtos(final Map<ReactionType, Long> counts,
                                                   final Set<ReactionType> viewerHeld,
@@ -323,19 +319,6 @@ public class CommentService {
             ));
         }
         return reactions;
-    }
-
-    private void evictCommentsForDayAfterCommit(final LocalDate day) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    cacheEvictor.evictCommentsForDay(day);
-                }
-            });
-        } else {
-            cacheEvictor.evictCommentsForDay(day);
-        }
     }
 
     public record AuthorDto(String steamId, String personaName, String avatar) {

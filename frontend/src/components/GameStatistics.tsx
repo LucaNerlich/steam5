@@ -1,10 +1,11 @@
 'use client';
 
+import {Fragment} from 'react';
 import {archiveHref, formatDate} from '@/lib/format';
 import Link from 'next/link';
 import useSWR from 'swr';
 import '@/styles/components/game-statistics.css';
-import {BACKEND_ORIGIN} from '@/lib/backend';
+import {BACKEND_ORIGIN, fetchJson, fetchOptionalJson} from '@/lib/backend';
 
 interface TopGameByReviews {
     appId: number;
@@ -30,23 +31,16 @@ interface GameStatisticsData {
     dailyAvgScores: DailyAvgScoreStats;
 }
 
-// Stats are the section's own content: a failure must be visible, not render as "no data".
-const jsonFetcher = async (url: string) => {
-    const r = await fetch(url, {headers: {'accept': 'application/json'}});
-    if (!r.ok) throw new Error(`Failed to load ${url} (${r.status})`);
-    return r.json();
-};
-// The total-rounds line is decoration; its failure must not hide the section.
-const optionalFetcher = (url: string) => fetch(url, {headers: {'accept': 'application/json'}})
-    .then(r => (r.ok ? r.json() : null))
-    .catch(() => null);
-
 export default function GameStatistics() {
+    // Stats are the section's own content: a failure must be visible, not render as "no data".
     const {data: stats, isLoading: statsLoading, error: statsError} = useSWR<GameStatisticsData>(
-        '/api/stats/game', jsonFetcher, {revalidateOnFocus: false}
+        '/api/stats/game', (url) => fetchJson<GameStatisticsData>(url), {revalidateOnFocus: false}
     );
+    // The total-rounds line is decoration; its failure must not hide the section.
     const {data: picksData} = useSWR<{totalPicks: number} | null>(
-        `${BACKEND_ORIGIN}/api/metrics/picks/summary`, optionalFetcher, {revalidateOnFocus: false}
+        `${BACKEND_ORIGIN}/api/metrics/picks/summary`,
+        (url) => fetchOptionalJson<{totalPicks: number}>(url),
+        {revalidateOnFocus: false}
     );
     const totalRounds = picksData?.totalPicks ?? null;
     // Only the stats request gates the section: the total-rounds line is decoration and
@@ -76,6 +70,11 @@ export default function GameStatistics() {
     if (!stats) {
         return null;
     }
+
+    const dayStats = [
+        {label: 'Day with Highest Average User Score', day: stats.dailyAvgScores.highest},
+        {label: 'Day with Lowest Average User Score', day: stats.dailyAvgScores.lowest},
+    ];
 
     return (
         <section className="game-statistics">
@@ -115,38 +114,24 @@ export default function GameStatistics() {
                         })}
                     </ol>
                 </dd>
-                {stats.dailyAvgScores.highest && (
-                    <>
-                        <dt>Day with Highest Average User Score</dt>
-                        <dd>
-                            {archiveHref(stats.dailyAvgScores.highest.date) ? (
-                                <Link href={archiveHref(stats.dailyAvgScores.highest.date)!}>
-                                    {formatDate(stats.dailyAvgScores.highest.date)}
-                                </Link>
-                            ) : formatDate(stats.dailyAvgScores.highest.date)}
-                            {' '}
-                            <span className="text-muted">
-                                (avg: {stats.dailyAvgScores.highest.avgScore.toFixed(2)} points, {stats.dailyAvgScores.highest.playerCount} players)
-                            </span>
-                        </dd>
-                    </>
-                )}
-                {stats.dailyAvgScores.lowest && (
-                    <>
-                        <dt>Day with Lowest Average User Score</dt>
-                        <dd>
-                            {archiveHref(stats.dailyAvgScores.lowest.date) ? (
-                                <Link href={archiveHref(stats.dailyAvgScores.lowest.date)!}>
-                                    {formatDate(stats.dailyAvgScores.lowest.date)}
-                                </Link>
-                            ) : formatDate(stats.dailyAvgScores.lowest.date)}
-                            {' '}
-                            <span className="text-muted">
-                                (avg: {stats.dailyAvgScores.lowest.avgScore.toFixed(2)} points, {stats.dailyAvgScores.lowest.playerCount} players)
-                            </span>
-                        </dd>
-                    </>
-                )}
+                {dayStats.map(({label, day}) => {
+                    if (!day) return null;
+                    const href = archiveHref(day.date);
+                    return (
+                        <Fragment key={label}>
+                            <dt>{label}</dt>
+                            <dd>
+                                {href ? (
+                                    <Link href={href}>{formatDate(day.date)}</Link>
+                                ) : formatDate(day.date)}
+                                {' '}
+                                <span className="text-muted">
+                                    (avg: {day.avgScore.toFixed(2)} points, {day.playerCount} players)
+                                </span>
+                            </dd>
+                        </Fragment>
+                    );
+                })}
             </dl>
         </section>
     );

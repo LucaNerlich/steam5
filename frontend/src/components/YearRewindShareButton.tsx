@@ -1,6 +1,7 @@
 "use client";
 
-import React, {useEffect, useRef, useState} from "react";
+import React from "react";
+import {useCopyFeedback} from "@/lib/hooks/useCopyFeedback";
 
 export default function YearRewindShareButton({
     path,
@@ -11,14 +12,7 @@ export default function YearRewindShareButton({
     label?: string;
     className?: string;
 }): React.ReactElement {
-    const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-    const resetTimer = useRef<number | null>(null);
-
-    useEffect(() => {
-        return () => {
-            if (resetTimer.current != null) window.clearTimeout(resetTimer.current);
-        };
-    }, []);
+    const {copyState, showCopyState} = useCopyFeedback();
 
     async function onShare(): Promise<void> {
         const url = typeof window !== "undefined"
@@ -33,16 +27,12 @@ export default function YearRewindShareButton({
                 // Share failed for a non-cancel reason: fall through to clipboard once.
             }
         }
-        let next: "copied" | "failed";
         try {
             await navigator.clipboard.writeText(url);
-            next = "copied";
+            showCopyState("copied");
         } catch {
-            next = "failed";
+            showCopyState("failed");
         }
-        setCopyState(next);
-        if (resetTimer.current != null) window.clearTimeout(resetTimer.current);
-        resetTimer.current = window.setTimeout(() => setCopyState("idle"), 2000);
     }
 
     return (

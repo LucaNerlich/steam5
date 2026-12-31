@@ -1,26 +1,18 @@
 "use client";
 
 import {useEffect, useSyncExternalStore} from "react";
+import {readStorageItem, writeStorageItem} from "@/lib/storage";
 
 type Theme = "light" | "dark";
 
 let currentTheme: Theme = "light";
 
 export function readStoredTheme(): string | null {
-    try {
-        return window.localStorage.getItem("theme");
-    } catch {
-        // Site data blocked (privacy setting/extension): fall back to the DOM/OS theme.
-        return null;
-    }
+    return readStorageItem("theme");
 }
 
 export function writeStoredTheme(theme: Theme): void {
-    try {
-        window.localStorage.setItem("theme", theme);
-    } catch {
-        // Keep the in-memory theme; only persistence is unavailable.
-    }
+    writeStorageItem("theme", theme);
 }
 const listeners = new Set<() => void>();
 

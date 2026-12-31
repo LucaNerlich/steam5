@@ -9,61 +9,40 @@ async function loadRequestOrigin() {
     return await import('./requestOrigin');
 }
 
+async function loadWithDomain(domain: string, env: Record<string, string> = {}) {
+    vi.stubEnv('NEXT_PUBLIC_DOMAIN', domain);
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    return await loadRequestOrigin();
+}
+
 describe('isTrustedBrowserOrigin', () => {
     afterEach(() => {
         vi.unstubAllEnvs();
     });
 
     it('accepts a matching Origin', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        const {isTrustedBrowserOrigin, trustedSiteOrigin} = await loadRequestOrigin();
-        const headers = new Headers({origin: 'https://steam5.org'});
-        expect(isTrustedBrowserOrigin(headers)).toBe(true);
+        const {isTrustedBrowserOrigin, trustedSiteOrigin} = await loadWithDomain('https://steam5.org');
+        expect(isTrustedBrowserOrigin(new Headers({origin: 'https://steam5.org'}))).toBe(true);
         expect(trustedSiteOrigin()).toBe('https://steam5.org');
     });
 
     it('uses the configured domain as the trusted site origin', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://staging.example.com');
-        const {isTrustedBrowserOrigin, trustedSiteOrigin} = await loadRequestOrigin();
+        const {isTrustedBrowserOrigin, trustedSiteOrigin} = await loadWithDomain('https://staging.example.com');
         expect(trustedSiteOrigin()).toBe('https://staging.example.com');
         expect(isTrustedBrowserOrigin(new Headers({origin: 'https://staging.example.com'}))).toBe(true);
         expect(isTrustedBrowserOrigin(new Headers({origin: 'https://steam5.org'}))).toBe(false);
     });
 
-    it('accepts a matching Referer when Origin is absent', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        const {isTrustedBrowserOrigin} = await loadRequestOrigin();
-        const headers = new Headers({referer: 'https://steam5.org/review-guesser/1'});
-        expect(isTrustedBrowserOrigin(headers)).toBe(true);
-    });
-
-    it('rejects a foreign Origin', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        const {isTrustedBrowserOrigin} = await loadRequestOrigin();
-        const headers = new Headers({origin: 'https://evil.example'});
-        expect(isTrustedBrowserOrigin(headers)).toBe(false);
-    });
-
-    it('rejects missing Origin and Referer', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        const {isTrustedBrowserOrigin} = await loadRequestOrigin();
-        expect(isTrustedBrowserOrigin(new Headers())).toBe(false);
-    });
-
-    it('allows localhost in non-production', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        vi.stubEnv('NODE_ENV', 'development');
-        const {isTrustedBrowserOrigin} = await loadRequestOrigin();
-        const headers = new Headers({origin: 'http://localhost:3000'});
-        expect(isTrustedBrowserOrigin(headers)).toBe(true);
-    });
-
-    it('rejects localhost in production', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        vi.stubEnv('NODE_ENV', 'production');
-        const {isTrustedBrowserOrigin} = await loadRequestOrigin();
-        const headers = new Headers({origin: 'http://localhost:3000'});
-        expect(isTrustedBrowserOrigin(headers)).toBe(false);
+    const cases: Array<[string, Record<string, string>, Record<string, string>, boolean]> = [
+        ['accepts a matching Referer when Origin is absent', {}, {referer: 'https://steam5.org/review-guesser/1'}, true],
+        ['rejects a foreign Origin', {}, {origin: 'https://evil.example'}, false],
+        ['rejects missing Origin and Referer', {}, {}, false],
+        ['allows localhost in non-production', {NODE_ENV: 'development'}, {origin: 'http://localhost:3000'}, true],
+        ['rejects localhost in production', {NODE_ENV: 'production'}, {origin: 'http://localhost:3000'}, false],
+    ];
+    it.each(cases)('%s', async (_name, env, headers, expected) => {
+        const {isTrustedBrowserOrigin} = await loadWithDomain('https://steam5.org', env);
+        expect(isTrustedBrowserOrigin(new Headers(headers))).toBe(expected);
     });
 });
 
@@ -74,15 +53,12 @@ describe('rejectUntrustedOrigin', () => {
     });
 
     it('returns null for a trusted origin', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        const {rejectUntrustedOrigin} = await loadRequestOrigin();
-        const headers = new Headers({origin: 'https://steam5.org'});
-        expect(rejectUntrustedOrigin(headers, 'comments/archive', '42')).toBeNull();
+        const {rejectUntrustedOrigin} = await loadWithDomain('https://steam5.org');
+        expect(rejectUntrustedOrigin(new Headers({origin: 'https://steam5.org'}), 'comments/archive', '42')).toBeNull();
     });
 
     it('returns 403 no-store and logs sanitized fields when rejected', async () => {
-        vi.stubEnv('NEXT_PUBLIC_DOMAIN', 'https://steam5.org');
-        const {rejectUntrustedOrigin} = await loadRequestOrigin();
+        const {rejectUntrustedOrigin} = await loadWithDomain('https://steam5.org');
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const headers = new Headers({
             origin: 'https://evil.example',
@@ -107,22 +83,14 @@ describe('rejectUntrustedOrigin', () => {
 });
 
 describe('isLoopbackOrigin', () => {
-    it('recognises an IPv6-loopback origin, whose hostname keeps its brackets', async () => {
+    it('recognises loopback origins and rejects remote or malformed ones', async () => {
+        const {isLoopbackOrigin} = await loadRequestOrigin();
         // URL#hostname returns "[::1]", so a `::1` comparison can never match — the two api routes
         // that had their own copies compared exactly that, silently losing the loopback exemption.
-        const {isLoopbackOrigin} = await loadRequestOrigin();
         expect(isLoopbackOrigin('http://[::1]:8080')).toBe(true);
         expect(new URL('http://[::1]:8080').hostname).toBe('[::1]');
-    });
-
-    it('recognises the IPv4 and hostname forms', async () => {
-        const {isLoopbackOrigin} = await loadRequestOrigin();
         expect(isLoopbackOrigin('http://localhost:8080')).toBe(true);
         expect(isLoopbackOrigin('http://127.0.0.1:8080')).toBe(true);
-    });
-
-    it('rejects remote and malformed origins', async () => {
-        const {isLoopbackOrigin} = await loadRequestOrigin();
         expect(isLoopbackOrigin('https://steam5.org')).toBe(false);
         expect(isLoopbackOrigin('not a URL')).toBe(false);
     });

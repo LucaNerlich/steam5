@@ -1,12 +1,65 @@
+import type {Metadata} from "next";
+
 type BreadcrumbItem = {
     name: string;
     url: string;
+};
+
+type PageMetadataOptions = {
+    title: string;
+    description: string;
+    path: string;
+    images?: string[];
+    keywords?: string[];
+    socialTitle?: string;
+    socialDescription?: string;
+    robots?: Metadata["robots"];
+    twitter?: boolean;
+    openGraph?: Partial<NonNullable<Metadata["openGraph"]>>;
 };
 
 const defaultBase = (process.env.NEXT_PUBLIC_DOMAIN || "https://steam5.org").replace(/\/$/, "");
 
 /** Public site origin used by metadata and share copy, without a trailing slash. */
 export const SITE_BASE = defaultBase;
+
+export function pageMetadata({
+    title,
+    description,
+    path,
+    images = ["/og"],
+    keywords,
+    socialTitle = title,
+    socialDescription = description,
+    robots,
+    twitter = true,
+    openGraph,
+}: PageMetadataOptions): Metadata {
+    return {
+        title,
+        description,
+        ...(keywords ? {keywords} : {}),
+        ...(robots ? {robots} : {}),
+        alternates: {canonical: path},
+        openGraph: {
+            title: socialTitle,
+            description: socialDescription,
+            url: path,
+            images,
+            ...openGraph,
+        },
+        ...(twitter
+            ? {
+                twitter: {
+                    card: "summary_large_image",
+                    title: socialTitle,
+                    description: socialDescription,
+                    images,
+                },
+            }
+            : {}),
+    };
+}
 
 /**
  * Copy for the generic social card (no variant): the playable URL is built from the

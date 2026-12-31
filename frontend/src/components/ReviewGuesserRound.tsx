@@ -6,7 +6,7 @@ import {submitGuessAction} from "../../app/review-guesser/[round]/actions";
 import AuthWarningModal from "@/components/AuthWarningModal";
 import DayComments from "@/components/DayComments";
 import useAuthWarningGate from "@/components/round/useAuthWarningGate";
-import useStoredDay, {notifyStoredDayChanged} from "@/components/round/useStoredDay";
+import useStoredDay from "@/components/round/useStoredDay";
 import GuessSubmissionCard from "@/components/round/GuessSubmissionCard";
 import RoundResultSection from "@/components/round/RoundResultSection";
 import {useAuth} from "@/contexts/AuthContext";
@@ -30,34 +30,15 @@ interface Props {
     totalRounds: number;
     pickName?: string;
     gameDate: string;
-    /** Today's picks for comment quick-link chips. */
+    /** Today's picks for share game names and comment quick-link chips. */
     dayGames?: CommentGameRef[];
 }
 
 type StoredRoundResult = RoundResult;
 
-// Round indexes present in a results record, collected in a single pass
-// (parseInt + finiteness check fused into one loop instead of .map().filter()).
-function numericRoundKeys(record: Record<number, StoredRoundResult>): number[] {
-    const keys: number[] = [];
-    for (const key of Object.keys(record)) {
-        const parsed = parseInt(key, 10);
-        if (Number.isFinite(parsed)) keys.push(parsed);
-    }
-    return keys;
-}
-
 /**
  * Renders the guessing interface and result view for a review round.
  *
- * @param appId - The identifier of the current game.
- * @param buckets - The available review buckets.
- * @param bucketTitles - Display titles for the review buckets.
- * @param roundIndex - The current round number.
- * @param totalRounds - The total number of rounds in the game.
- * @param pickName - The name of the current pick.
- * @param gameDate - The date identifying the game.
- * @returns The rendered guessing controls, round result, and related actions.
  */
 export default function ReviewGuesserRound({
                                                 appId,
@@ -107,13 +88,11 @@ export default function ReviewGuesserRound({
     const prevHref = prevRound >= 1 ? `/review-guesser/${prevRound}` : null;
     const hasNextRound = roundIndex < totalRounds;
 
-    // Persist this round's result for the current game date, then notify the
-    // stored-day external store so readers re-render with the fresh snapshot.
+    // Persist this round's result for the current game date.
     useEffect(() => {
         const target = resolveSubmissionTarget(state, submission);
         if (!target) return;
         saveRound(target.gameDate, target.roundIndex, target.totalRounds, target.result);
-        notifyStoredDayChanged();
         setSubmission(null);
     }, [state, submission]);
 
@@ -190,28 +169,15 @@ export default function ReviewGuesserRound({
         };
     }
 
-    const latestStoredRoundIndex = (() => {
-        const keys = [...numericRoundKeys(storedResults), ...numericRoundKeys(mergedServerResults)];
-        if (keys.length === 0) return roundIndex;
-        return Math.max(...keys);
-    })();
-    const latestStored = storedResults[latestStoredRoundIndex] || mergedServerResults[latestStoredRoundIndex];
-    const latestResult = (Object.keys(mergedServerResults).length > 0
-        ? mergedServerResults[latestStoredRoundIndex]
-        : null) ||
-        latestStored ||
-        {
-            appId,
-            pickName,
-            selectedLabel: (selectedForRound ?? '') as string,
-            actualBucket: effectiveResponse ? effectiveResponse.actualBucket : (storedThisRound?.actualBucket ?? ''),
-            totalReviews: effectiveResponse ? effectiveResponse.totalReviews : (storedThisRound?.totalReviews ?? 0),
-            correct: effectiveResponse ? effectiveResponse.correct : (storedThisRound?.correct ?? false),
-        };
+    // Single source of truth for sharing, scoring, and comments: only results
+    // belonging to today's pick set count. Validate each round index against the pick
+    // served for that round; membership alone would let a stale result at index 2 for
+    // a game that is now round 3 pass.
+    const validatedResults = validatedResultsForDay(dayGames, storedResults, mergedServerResults, totalRounds);
 
-    // Single source of truth: when to show ShareControls
-    const hasServerResults = Object.keys(serverResults).length > 0;
-    const canShowShare = Boolean(effectiveResponse) || (!serverGuessesLoading && hasServerResults);
+    // Render ShareControls while server guesses load only when this round just graded;
+    // otherwise wait for the authoritative server result.
+    const canShowShare = Boolean(effectiveResponse) || (!serverGuessesLoading && Object.keys(serverResults).length > 0);
 
     // Detect a silently-lost session: either the backend rejected our cookie (401),
     // or the UI believed we were signed in but the guess was saved anonymously
@@ -223,19 +189,6 @@ export default function ReviewGuesserRound({
 
     useRoundArrowNavigation({prevHref, nextHref, hasNextRound, disabled: showAuthWarning});
 
-    // A result only counts toward completion when it belongs to one of today's picks:
-    // after a regenerated pick set, round-index keys from the old games must not unlock
-    // comments or leak into the shared score.
-    // Validate each round index against the pick served for that round. Membership in the
-    // set is not enough: a stale result at index 2 for a game that is now round 3 would still
-    // pass, and the consumers only count keys.
-    const validatedResults = validatedResultsForDay(dayGames, storedResults, mergedServerResults, totalRounds);
-    const validatedLatestIndex = Object.keys(validatedResults).reduce((max, key) => Math.max(max, Number(key)), 0);
-    const latestRoundForShare = validatedLatestIndex || latestStoredRoundIndex;
-    const latestForShare = validatedLatestIndex > 0 ? validatedResults[validatedLatestIndex] : latestResult;
-    // Always pass the pick-validated map (possibly empty): an undefined sentinel made
-    // ShareControls/RoundSummary fall back to raw localStorage while server guesses load.
-    const shareResults = validatedResults;
     return (
         <>
             {play.phase !== "graded" && (
@@ -264,9 +217,8 @@ export default function ReviewGuesserRound({
                     canShowShare={canShowShare}
                     gameDate={gameDate}
                     totalRounds={totalRounds}
-                    latestRound={latestRoundForShare}
-                    latest={latestForShare}
-                    shareResults={shareResults}
+                    games={dayGames}
+                    shareResults={validatedResults}
                     signedIn={isSignedIn}
                     signedOutDuringPlay={signedOutDuringPlay}
                 />
@@ -278,9 +230,7 @@ export default function ReviewGuesserRound({
                 gameDate={gameDate}
                 games={dayGames}
                 totalRounds={totalRounds}
-                latestRound={latestRoundForShare}
-                latest={latestForShare}
-                results={shareResults}
+                results={validatedResults}
             />
 
             <AuthWarningModal

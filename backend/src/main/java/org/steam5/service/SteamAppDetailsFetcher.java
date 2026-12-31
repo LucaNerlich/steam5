@@ -1,5 +1,6 @@
 package org.steam5.service;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -15,7 +16,8 @@ import java.io.IOException;
 
 @Slf4j
 @Service
-public class SteamAppDetailsFetcher implements Fetcher {
+@RequiredArgsConstructor
+public class SteamAppDetailsFetcher {
 
     private final SteamAppsConfig properties;
     private final JsonHttpClient jsonHttpClient;
@@ -25,17 +27,6 @@ public class SteamAppDetailsFetcher implements Fetcher {
     private final DomainCacheEvictor cacheEvictor;
     private final JobsConfig jobsConfig;
 
-    public SteamAppDetailsFetcher(final SteamAppsConfig properties, final JsonHttpClient jsonHttpClient, final IngestStateRepository ingestStateRepository, final SteamAppIndexRepository appIndexRepository, final SteamAppDetailService service, final DomainCacheEvictor cacheEvictor, final JobsConfig jobsConfig) {
-        this.properties = properties;
-        this.jsonHttpClient = jsonHttpClient;
-        this.ingestStateRepository = ingestStateRepository;
-        this.appIndexRepository = appIndexRepository;
-        this.service = service;
-        this.cacheEvictor = cacheEvictor;
-        this.jobsConfig = jobsConfig;
-    }
-
-    @Override
     public void ingest() throws IOException {
         AppIndexBatchIngest.requireApiKey(properties);
         final int batchLimit = Math.max(1, jobsConfig.getSteamAppDetails().getBatchLimit());

@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
-import {cutoffDateString} from "@/lib/rounds";
+import {cutoffDateString, roundsInWindow} from "@/lib/rounds";
+import ChartGrid from "./ChartGrid";
+import PerfCard from "./PerfCard";
 
 type Round = {
     roundIndex?: number;
@@ -22,7 +24,6 @@ function fmtDate(dateStr: string): string {
 function computeWindow(daysWindow: number, todayStr: string) {
     const cutoffStr = cutoffDateString(daysWindow, todayStr);
     return {
-        cutoffStr,
         startMs: new Date(cutoffStr + "T00:00:00Z").getTime(),
         endMs: new Date(todayStr + "T00:00:00Z").getTime(),
     };
@@ -42,8 +43,8 @@ function pointSummary(rounds: { points: number }[]): string {
 export default function PointsByRoundChart({rounds, todayUtc}: { rounds: Round[]; todayUtc: string }): React.ReactElement {
     const DAYS_WINDOW = 30;
 
-    const {cutoffStr, startMs: windowStartMs, endMs: windowEndMs} = computeWindow(DAYS_WINDOW, todayUtc);
-    const last = rounds.filter(r => r.date && r.date >= cutoffStr && r.points != null);
+    const {startMs: windowStartMs, endMs: windowEndMs} = computeWindow(DAYS_WINDOW, todayUtc);
+    const last = roundsInWindow(rounds, DAYS_WINDOW, todayUtc).filter(r => r.points != null);
 
     const width = 600;
     const height = 200;
@@ -86,14 +87,13 @@ export default function PointsByRoundChart({rounds, todayUtc}: { rounds: Round[]
     })();
 
     return (
-        <div className="perf-card">
-            <div className="perf-card__title">Points by round (last {DAYS_WINDOW} days)</div>
+        <PerfCard title={`Points by round (last ${DAYS_WINDOW} days)`}>
             <svg viewBox={`0 0 ${width} ${height}`} className="perf-line" role="img" aria-label={`Points by round: ${pointSummary(last)}`}>
-                {/* Y grid lines */}
-                <g>
-                    {[0, 1, 2, 3, 4, 5].map(p => (
-                        <line key={p} x1={padding} x2={width - padding} y1={yScale(p)} y2={yScale(p)} stroke="var(--color-border)" strokeOpacity="0.5" strokeWidth="1"/>
-                    ))}
+                {/* Y grid lines and labels */}
+                <g aria-hidden="true">
+                    <ChartGrid values={[0, 1, 2, 3, 4, 5]} x1={padding} x2={width - padding} y={yScale}
+                               labelX={6} labelYOffset={4} fontSize={11} textAnchor="start" />
+                    <text x={6} y={12} fontSize="11" fill="var(--color-muted)">Points</text>
                 </g>
                 {/* Data line and points */}
                 <g>
@@ -106,13 +106,6 @@ export default function PointsByRoundChart({rounds, todayUtc}: { rounds: Round[]
                     {last.map((r) => (
                         <circle key={`pt-${r.date}-${r.roundIndex ?? 0}-${r.selectedBucket}`} cx={xScaleRound(r.date!, r.roundIndex)} cy={yScale(r.points)} r="2.5" fill="var(--color-primary, #6366f1)"/>
                     ))}
-                </g>
-                {/* Y axis labels */}
-                <g aria-hidden="true">
-                    {[0, 1, 2, 3, 4, 5].map(p => (
-                        <text key={p} x={6} y={yScale(p) + 4} fontSize="11" fill="var(--color-muted)" textAnchor="start">{p}</text>
-                    ))}
-                    <text x={6} y={12} fontSize="11" fill="var(--color-muted)">Points</text>
                 </g>
                 {/* X axis with real date labels */}
                 <g aria-hidden="true">
@@ -131,7 +124,7 @@ export default function PointsByRoundChart({rounds, todayUtc}: { rounds: Round[]
                     ))}
                 </g>
             </svg>
-        </div>
+        </PerfCard>
     );
 }
 

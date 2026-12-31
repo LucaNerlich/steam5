@@ -135,7 +135,7 @@ public class SecurityConfig {
                         // deny instead, so a missing matcher line fails closed.
                         .anyRequest().denyAll()
                 )
-                // Fix #5: both custom filters are anchored before BasicAuthenticationFilter.
+                // both custom filters are anchored before BasicAuthenticationFilter.
                 // The rate limiter is registered first so it runs before AdminTokenFilter —
                 // addFilterBefore inserts each filter directly before the anchor, so the
                 // first registration ends up earliest in the chain.

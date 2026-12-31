@@ -44,6 +44,17 @@ export function cutoffDateString(daysWindow: number, todayUtc: string): string {
     return cutoffDate.toISOString().slice(0, 10);
 }
 
+/** Rounds dated inside the inclusive N-day window ending today (UTC), with undated rounds dropped. */
+export function roundsInWindow<T extends {date?: string}>(
+    rounds: T[],
+    daysWindow: number,
+    todayUtc: string,
+): Array<T & {date: string}> {
+    const cutoff = cutoffDateString(daysWindow, todayUtc);
+    return rounds.filter((r): r is T & {date: string} =>
+        r.date !== undefined && r.date >= cutoff && r.date <= todayUtc);
+}
+
 /** Leading number of a bucket label ("856-6467" -> 856); -1 when the label has none. */
 export function leadingBucketOrder(label: string): number {
     const m = label?.match(/^(\d+)/);

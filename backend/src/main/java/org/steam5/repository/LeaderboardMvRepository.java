@@ -30,22 +30,17 @@ public interface LeaderboardMvRepository extends Repository<Guess, Long> {
         String getProfileUrl();
     }
 
-    @Query(value = "SELECT steam_id AS steamId, total_points AS totalPoints, rounds, hits, flops, " +
+    String LEADERBOARD_COLUMNS = "SELECT steam_id AS steamId, total_points AS totalPoints, rounds, hits, flops, " +
             "too_high AS tooHigh, too_low AS tooLow, avg_points AS avgPoints, persona_name AS personaName, " +
-            "avatar_full AS avatarFull, profile_url AS profileUrl " +
-            "FROM mv_leaderboard_all_time ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
+            "avatar_full AS avatarFull, profile_url AS profileUrl ";
+
+    @Query(value = LEADERBOARD_COLUMNS + "FROM mv_leaderboard_all_time ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
     List<LeaderboardMvRow> findAllTime();
 
-    @Query(value = "SELECT steam_id AS steamId, total_points AS totalPoints, rounds, hits, flops, " +
-            "too_high AS tooHigh, too_low AS tooLow, avg_points AS avgPoints, persona_name AS personaName, " +
-            "avatar_full AS avatarFull, profile_url AS profileUrl " +
-            "FROM mv_leaderboard_weekly ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
+    @Query(value = LEADERBOARD_COLUMNS + "FROM mv_leaderboard_weekly ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
     List<LeaderboardMvRow> findWeekly();
 
-    @Query(value = "SELECT steam_id AS steamId, total_points AS totalPoints, rounds, hits, flops, " +
-            "too_high AS tooHigh, too_low AS tooLow, avg_points AS avgPoints, persona_name AS personaName, " +
-            "avatar_full AS avatarFull, profile_url AS profileUrl " +
-            "FROM mv_leaderboard_season ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
+    @Query(value = LEADERBOARD_COLUMNS + "FROM mv_leaderboard_season ORDER BY total_points DESC, steam_id ASC", nativeQuery = true)
     List<LeaderboardMvRow> findSeason();
 
     interface HardestGameMvRow {
@@ -116,6 +111,4 @@ public interface LeaderboardMvRepository extends Repository<Guess, Long> {
             "game_date AS gameDate, app_names AS appNames " +
             "FROM mv_perfect_days ORDER BY game_date DESC, steam_id", nativeQuery = true)
     List<PerfectDayMvRow> findPerfectDays();
-
-
 }

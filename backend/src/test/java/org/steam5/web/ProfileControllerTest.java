@@ -17,6 +17,7 @@ import org.steam5.repository.UserRepository;
 import org.steam5.service.PlayerSpotlightService;
 import org.steam5.service.SeasonService;
 import org.steam5.service.YearRewindService;
+import org.steam5.testsupport.Projections;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -62,34 +63,43 @@ class ProfileControllerTest {
                 playerSpotlightService,
                 yearRewindService
         );
+        when(seasonService.listAwardsForPlayer(STEAM_ID)).thenReturn(List.of());
+        when(playerSpotlightService.listSpotlightsForPlayer(STEAM_ID)).thenReturn(List.of());
+        when(guessRepository.findYearStatsForUser(eq(STEAM_ID), any(), any())).thenReturn(List.of());
+        when(guessRepository.findPlayerStreakStats(anyList(), any())).thenReturn(List.of());
+        when(guessRepository.findPerfectDaysForUserInRange(eq(STEAM_ID), any(), any())).thenReturn(List.of());
+    }
+
+    private void stubUser() {
+        final User user = new User();
+        user.setSteamId(STEAM_ID);
+        user.setPersonaName("Alice");
+        when(userRepository.findById(STEAM_ID)).thenReturn(Optional.of(user));
     }
 
     @Test
     void getProfile_omitsTodayActualBucketAndPoints_butKeepsPastDays() {
         final LocalDate today = GameDate.todayUtc();
         final LocalDate yesterday = today.minusDays(1);
-
-        final User user = new User();
-        user.setSteamId(STEAM_ID);
-        user.setPersonaName("Alice");
-        when(userRepository.findById(STEAM_ID)).thenReturn(Optional.of(user));
+        stubUser();
 
         final Guess todayGuess = guess(STEAM_ID, today, 1, 570L, "10000+", "1-100", 4);
         final Guess yesterdayGuess = guess(STEAM_ID, yesterday, 1, 730L, "1000-5000", "1000-5000", 10);
         when(guessRepository.findRecentBySteamIdOrderByGameDateDescRoundIndexAsc(eq(STEAM_ID), any(), any()))
                 .thenReturn(List.of(todayGuess, yesterdayGuess));
-        final GuessRepository.UserStatsRow statsRow = userStats(14L, 2L, 1L, 0L, 1L, 7.0);
-        final GuessRepository.PlayerStreakRow streakRow = streakStats(2, 2);
-        when(guessRepository.findAllTimeStatsForUser(STEAM_ID)).thenReturn(List.of(statsRow));
-        when(guessRepository.countPerfectDaysForUser(STEAM_ID)).thenReturn(3L);
-        when(guessRepository.findPlayerStreakStats(anyList(), any())).thenReturn(List.of(streakRow));
+        when(guessRepository.findYearStatsForUser(eq(STEAM_ID), any(), any()))
+                .thenReturn(List.of(userStats(14L, 2L, 1L, 0L, 1L, 7.0)));
+        when(guessRepository.findPlayerStreakStats(anyList(), any())).thenReturn(List.of(streakStats(2, 2)));
+        when(guessRepository.findPerfectDaysForUserInRange(eq(STEAM_ID), any(), any()))
+                .thenReturn(List.of(
+                        Projections.of(GuessRepository.DayScoreRow.class),
+                        Projections.of(GuessRepository.DayScoreRow.class),
+                        Projections.of(GuessRepository.DayScoreRow.class)));
 
         when(appIndexRepository.findAllById(List.of(570L, 730L))).thenReturn(List.of(
                 new SteamAppIndex(570L, "Dota 2"),
                 new SteamAppIndex(730L, "Counter-Strike 2")
         ));
-        when(seasonService.listAwardsForPlayer(STEAM_ID)).thenReturn(List.of());
-        when(playerSpotlightService.listSpotlightsForPlayer(STEAM_ID)).thenReturn(List.of());
 
         final ResponseEntity<?> response = controller.getProfile(STEAM_ID);
 
@@ -132,11 +142,7 @@ class ProfileControllerTest {
     @Test
     void getProfile_usesFullHistoryStreakStatsWhileTheDaysPayloadStaysBounded() {
         final LocalDate today = GameDate.todayUtc();
-
-        final User user = new User();
-        user.setSteamId(STEAM_ID);
-        user.setPersonaName("Alice");
-        when(userRepository.findById(STEAM_ID)).thenReturn(Optional.of(user));
+        stubUser();
 
         // Only the display window is loaded, but it is already capped at 365 days.
         final List<Guess> guesses = IntStream.range(0, 365)
@@ -146,16 +152,12 @@ class ProfileControllerTest {
         when(guessRepository.findRecentBySteamIdOrderByGameDateDescRoundIndexAsc(
                 eq(STEAM_ID), eq(today.minusDays(364)), eq(today)))
                 .thenReturn(guesses);
-        final GuessRepository.UserStatsRow statsRow =
-                userStats(2000L, 400L, 200L, 100L, 100L, 5.0);
+        when(guessRepository.findYearStatsForUser(eq(STEAM_ID), any(), any()))
+                .thenReturn(List.of(userStats(2000L, 400L, 200L, 100L, 100L, 5.0)));
         // A 400-day streak: longer than the days payload the client receives.
-        final GuessRepository.PlayerStreakRow streakRow = streakStats(400, 400);
-        when(guessRepository.findAllTimeStatsForUser(STEAM_ID)).thenReturn(List.of(statsRow));
-        when(guessRepository.findPlayerStreakStats(anyList(), eq(today))).thenReturn(List.of(streakRow));
+        when(guessRepository.findPlayerStreakStats(anyList(), eq(today))).thenReturn(List.of(streakStats(400, 400)));
         when(appIndexRepository.findAllById(List.of(570L)))
                 .thenReturn(List.of(new SteamAppIndex(570L, "Dota 2")));
-        when(seasonService.listAwardsForPlayer(STEAM_ID)).thenReturn(List.of());
-        when(playerSpotlightService.listSpotlightsForPlayer(STEAM_ID)).thenReturn(List.of());
 
         final ResponseEntity<?> response = controller.getProfile(STEAM_ID);
 
@@ -179,15 +181,9 @@ class ProfileControllerTest {
     @Test
     @SuppressWarnings("unchecked")
     void getProfile_toleratesNullAwardTiebreakRollAndSpotlightStats() {
-        final User user = new User();
-        user.setSteamId(STEAM_ID);
-        user.setPersonaName("Alice");
-        when(userRepository.findById(STEAM_ID)).thenReturn(Optional.of(user));
+        stubUser();
         when(guessRepository.findRecentBySteamIdOrderByGameDateDescRoundIndexAsc(eq(STEAM_ID), any(), any()))
                 .thenReturn(List.of());
-        when(guessRepository.findAllTimeStatsForUser(STEAM_ID)).thenReturn(List.of());
-        when(guessRepository.findPlayerStreakStats(anyList(), any())).thenReturn(List.of());
-        when(guessRepository.countPerfectDaysForUser(STEAM_ID)).thenReturn(0L);
 
         final Season season = mock(Season.class);
         when(season.getId()).thenReturn(1L);
@@ -216,23 +212,16 @@ class ProfileControllerTest {
         assertEquals(null, spotlights.getFirst().get("statValue"));
     }
 
-    private static GuessRepository.UserStatsRow userStats(long totalPoints, long rounds, long hits,
+    private static GuessRepository.YearStatsRow userStats(long totalPoints, long rounds, long hits,
                                                           long tooHigh, long tooLow, double avgPoints) {
-        final GuessRepository.UserStatsRow row = mock(GuessRepository.UserStatsRow.class);
-        when(row.getTotalPoints()).thenReturn(totalPoints);
-        when(row.getRounds()).thenReturn(rounds);
-        when(row.getHits()).thenReturn(hits);
-        when(row.getTooHigh()).thenReturn(tooHigh);
-        when(row.getTooLow()).thenReturn(tooLow);
-        when(row.getAvgPoints()).thenReturn(avgPoints);
-        return row;
+        return Projections.of(GuessRepository.YearStatsRow.class,
+                "totalPoints", totalPoints, "rounds", rounds, "hits", hits,
+                "tooHigh", tooHigh, "tooLow", tooLow, "avgPoints", avgPoints);
     }
 
     private static GuessRepository.PlayerStreakRow streakStats(int current, int longest) {
-        final GuessRepository.PlayerStreakRow row = mock(GuessRepository.PlayerStreakRow.class);
-        when(row.getCurrentStreak()).thenReturn(current);
-        when(row.getLongestStreak()).thenReturn(longest);
-        return row;
+        return Projections.of(GuessRepository.PlayerStreakRow.class,
+                "currentStreak", current, "longestStreak", longest);
     }
 
     private static Guess guess(

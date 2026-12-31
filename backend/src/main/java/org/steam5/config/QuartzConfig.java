@@ -1,16 +1,35 @@
 package org.steam5.config;
 
 import org.quartz.CronScheduleBuilder;
+import org.quartz.Job;
+import org.quartz.JobBuilder;
 import org.quartz.JobDetail;
+import org.quartz.JobKey;
 import org.quartz.Trigger;
 import org.quartz.TriggerBuilder;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.quartz.autoconfigure.SchedulerFactoryBeanCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.steam5.domain.LeaderboardType;
+import org.steam5.job.BlurhashAvatarJob;
+import org.steam5.job.BlurhashScreenshotsJob;
+import org.steam5.job.LeaderboardRefreshJob;
+import org.steam5.job.PlayerSpotlightJob;
+import org.steam5.job.ReviewGameStateJob;
+import org.steam5.job.SeasonBackfillJob;
+import org.steam5.job.SeasonFinalizerJob;
+import org.steam5.job.SteamAppDetailJob;
+import org.steam5.job.SteamAppListJob;
+import org.steam5.job.SteamAppReviewsJob;
+import org.steam5.job.SteamAppReviewsRefreshJob;
+import org.steam5.job.YearRewindJob;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 
 import static org.quartz.SimpleScheduleBuilder.simpleSchedule;
@@ -18,220 +37,133 @@ import static org.quartz.SimpleScheduleBuilder.simpleSchedule;
 @Configuration
 public class QuartzConfig {
 
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.steam-app-details", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerSteamAppDetailJob(@Qualifier("SteamAppDetailJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("SteamAppDetailJob_Trigger")
-                .startNow()
-                .withSchedule(simpleSchedule().repeatForever().withIntervalInHours(48))
-                .build();
+    private static final TimeZone UTC = TimeZone.getTimeZone("UTC");
+
+    private sealed interface Schedule permits Cron, Interval, Intraday, Delayed {}
+    private record Cron(String expression) implements Schedule {}
+    private record Interval(int hours) implements Schedule {}
+    private record Intraday() implements Schedule {}
+    private record Delayed(int seconds) implements Schedule {}
+
+    record JobSpec(String name, Class<? extends Job> type, String dataValue) {}
+
+    record TriggerSpec(String name, String jobName, String propertyPrefix, String propertyName,
+                       boolean defaultValue, Schedule schedule) {
+        TriggerSpec(String name, String jobName, String propertyPrefix, boolean defaultValue, Schedule schedule) {
+            this(name, jobName, propertyPrefix, "enabled", defaultValue, schedule);
+        }
+    }
+
+    private static final List<JobSpec> JOBS = List.of(
+            new JobSpec("SteamAppDetailJob", SteamAppDetailJob.class, null),
+            new JobSpec("SteamAppListJob", SteamAppListJob.class, null),
+            new JobSpec("SteamAppReviewsJob", SteamAppReviewsJob.class, null),
+            new JobSpec("ReviewGameStateJob", ReviewGameStateJob.class, null),
+            new JobSpec("BlurhashScreenshotsJob", BlurhashScreenshotsJob.class, null),
+            new JobSpec("BlurhashAvatarJob", BlurhashAvatarJob.class, null),
+            new JobSpec("SteamAppReviewsRefreshJob", SteamAppReviewsRefreshJob.class, null),
+            new JobSpec("SeasonFinalizerJob", SeasonFinalizerJob.class, null),
+            new JobSpec("SeasonBackfillJob", SeasonBackfillJob.class, null),
+            new JobSpec("PlayerSpotlightJob", PlayerSpotlightJob.class, null),
+            new JobSpec("YearRewindJob", YearRewindJob.class, null),
+            leaderboard("AllTime", LeaderboardType.ALL_TIME),
+            leaderboard("Weekly", LeaderboardType.WEEKLY),
+            leaderboard("Season", LeaderboardType.SEASON),
+            leaderboard("HardestGames", LeaderboardType.HARDEST_GAMES),
+            leaderboard("PerfectDays", LeaderboardType.PERFECT_DAYS)
+    );
+
+    private static final List<TriggerSpec> TRIGGERS = List.of(
+            new TriggerSpec("SteamAppDetailJob_Trigger", "SteamAppDetailJob", "jobs.steam-app-details", false, new Interval(48)),
+            new TriggerSpec("SteamAppListJob_Trigger", "SteamAppListJob", "jobs.steam-app-list", true, new Interval(24)),
+            new TriggerSpec("SteamAppReviewsJob_Trigger", "SteamAppReviewsJob", "jobs.steam-app-reviews", true, new Interval(48)),
+            new TriggerSpec("ReviewGameStateJob_Trigger", "ReviewGameStateJob", "jobs.review-game-state", false, new Cron("0 1 0 * * ?")),
+            new TriggerSpec("BlurhashScreenshotsJob_Trigger", "BlurhashScreenshotsJob", "jobs.blurhash", false, new Interval(24)),
+            new TriggerSpec("SteamAppReviewsRefreshJob_Trigger", "SteamAppReviewsRefreshJob", "jobs.reviews-refresh", true, new Cron("0 0 2 * * ?")),
+            new TriggerSpec("SeasonFinalizerJob_Trigger", "SeasonFinalizerJob", "jobs.seasons-finalizer", true, new Cron("0 25 0 * * ?")),
+            new TriggerSpec("SeasonBackfillJob_Trigger", "SeasonBackfillJob", "jobs.seasons-backfill", true, new Cron("0 20 0 * * ?")),
+            new TriggerSpec("PlayerSpotlightJob_Trigger", "PlayerSpotlightJob", "jobs.player-spotlight", false, new Cron("0 35 0 * * ?")),
+            leaderboardNightly("AllTime", "jobs.leaderboard-refresh-all-time", "0 40 0 * * ?"),
+            leaderboardIntraday("AllTime", "jobs.leaderboard-refresh-all-time"),
+            leaderboardNightly("Weekly", "jobs.leaderboard-refresh-weekly", "0 44 0 * * ?"),
+            leaderboardIntraday("Weekly", "jobs.leaderboard-refresh-weekly"),
+            leaderboardNightly("Season", "jobs.leaderboard-refresh-season", "0 46 0 * * ?"),
+            leaderboardIntraday("Season", "jobs.leaderboard-refresh-season"),
+            leaderboardNightly("HardestGames", "jobs.leaderboard-refresh-hardest-games", "0 48 0 * * ?"),
+            leaderboardIntraday("HardestGames", "jobs.leaderboard-refresh-hardest-games"),
+            leaderboardNightly("PerfectDays", "jobs.leaderboard-refresh-perfect-days", "0 50 0 * * ?"),
+            leaderboardIntraday("PerfectDays", "jobs.leaderboard-refresh-perfect-days"),
+            new TriggerSpec("YearRewindJob_Yearly_Trigger", "YearRewindJob", "jobs.year-rewind", false, new Cron("0 30 0 1 12 ?")),
+            new TriggerSpec("YearRewindJob_Backfill_Trigger", "YearRewindJob", "jobs.year-rewind", "backfill-on-startup", false, new Delayed(120))
+    );
+
+    private static JobSpec leaderboard(String suffix, LeaderboardType type) {
+        return new JobSpec("LeaderboardRefreshJob_" + suffix, LeaderboardRefreshJob.class, type.name());
+    }
+
+    private static TriggerSpec leaderboardNightly(String suffix, String propertyPrefix, String cron) {
+        return new TriggerSpec("LeaderboardRefreshJob_" + suffix + "_Nightly_Trigger",
+                "LeaderboardRefreshJob_" + suffix, propertyPrefix, false, new Cron(cron));
+    }
+
+    private static TriggerSpec leaderboardIntraday(String suffix, String propertyPrefix) {
+        return new TriggerSpec("LeaderboardRefreshJob_" + suffix + "_Intraday_Trigger",
+                "LeaderboardRefreshJob_" + suffix, propertyPrefix, false, new Intraday());
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "jobs.steam-app-list", name = "enabled", havingValue = "true", matchIfMissing = true)
-    public Trigger triggerSteamAppListJob(@Qualifier("SteamAppListJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("SteamAppListJob_Trigger")
-                .startNow()
-                .withSchedule(simpleSchedule().repeatForever().withIntervalInHours(24))
-                .build();
+    public SchedulerFactoryBeanCustomizer steam5QuartzSchedule(final Environment environment) {
+        return factory -> {
+            final Map<JobKey, JobDetail> details = new HashMap<>();
+            for (JobSpec spec : JOBS) {
+                final JobDetail detail = buildJob(spec);
+                details.put(detail.getKey(), detail);
+            }
+            final List<Trigger> triggers = TRIGGERS.stream()
+                    .filter(spec -> isEnabled(environment, spec))
+                    .map(spec -> buildTrigger(spec, details.get(JobKey.jobKey(spec.jobName()))))
+                    .toList();
+            factory.setJobDetails(details.values().toArray(JobDetail[]::new));
+            factory.setTriggers(triggers.toArray(Trigger[]::new));
+        };
     }
 
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.steam-app-reviews", name = "enabled", havingValue = "true", matchIfMissing = true)
-    public Trigger triggerSteamAppReviewsJob(@Qualifier("SteamAppReviewsJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("SteamAppReviewsJob_Trigger")
-                .startNow()
-                .withSchedule(simpleSchedule().repeatForever().withIntervalInHours(48))
-                .build();
+    static JobDetail buildJob(JobSpec spec) {
+        final var builder = JobBuilder.newJob(spec.type())
+                .storeDurably()
+                .withIdentity(spec.name());
+        if (spec.dataValue() != null) {
+            builder.usingJobData("type", spec.dataValue());
+        }
+        return builder.build();
     }
 
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.review-game-state", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerReviewGameStateJob(@Qualifier("ReviewGameStateJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("ReviewGameStateJob_Trigger")
-                // every day at 00:01 UTC (which is 01:01 CET / 02:01 CEST in Germany)
-                .withSchedule(
-                        CronScheduleBuilder.cronSchedule("0 1 0 * * ?")
-                                .inTimeZone(TimeZone.getTimeZone("UTC"))
-                )
-                .build();
+    static Trigger buildTrigger(TriggerSpec spec, JobDetail job) {
+        final var builder = TriggerBuilder.newTrigger()
+                .forJob(job)
+                .withIdentity(spec.name());
+        switch (spec.schedule()) {
+            case Cron cron -> builder.withSchedule(CronScheduleBuilder.cronSchedule(cron.expression()).inTimeZone(UTC));
+            case Interval interval -> builder.startNow()
+                    .withSchedule(simpleSchedule().repeatForever().withIntervalInHours(interval.hours()));
+            case Intraday ignored -> builder.startAt(Date.from(Instant.now().plusSeconds(60)))
+                    .withSchedule(simpleSchedule().repeatForever().withIntervalInMinutes(10));
+            case Delayed delayed -> builder.startAt(Date.from(Instant.now().plusSeconds(delayed.seconds())))
+                    .withSchedule(simpleSchedule().withRepeatCount(0));
+        }
+        return builder.build();
     }
 
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.blurhash", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerBlurhashScreenshotJob(@Qualifier("BlurhashScreenshotsJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("BlurhashScreenshotsJob_Trigger")
-                .startNow()
-                .withSchedule(simpleSchedule().repeatForever().withIntervalInHours(24))
-                .build();
+    static boolean isEnabled(Environment environment, TriggerSpec spec) {
+        final String value = environment.getProperty(spec.propertyPrefix() + "." + spec.propertyName());
+        return value == null ? spec.defaultValue() : Boolean.parseBoolean(value);
     }
 
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.reviews-refresh", name = "enabled", havingValue = "true", matchIfMissing = true)
-    public Trigger triggerReviewsRefreshJob(@Qualifier("SteamAppReviewsRefreshJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("SteamAppReviewsRefreshJob_Trigger")
-                // nightly at 02:00
-                .withSchedule(
-                        CronScheduleBuilder.cronSchedule("0 0 2 * * ?")
-                                .inTimeZone(TimeZone.getTimeZone("UTC"))
-                )
-                .build();
+    static List<JobSpec> jobs() {
+        return JOBS;
     }
 
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.seasons-finalizer", name = "enabled", havingValue = "true", matchIfMissing = true)
-    public Trigger triggerSeasonFinalizerJob(@Qualifier("SeasonFinalizerJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("SeasonFinalizerJob_Trigger")
-                // daily at 00:25 UTC — staggered after backfill so season SQL does not pile up at 00:10
-                .withSchedule(
-                        CronScheduleBuilder.cronSchedule("0 25 0 * * ?")
-                                .inTimeZone(TimeZone.getTimeZone("UTC"))
-                )
-                .build();
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.seasons-backfill", name = "enabled", havingValue = "true", matchIfMissing = true)
-    public Trigger triggerSeasonBackfillJob(@Qualifier("SeasonBackfillJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("SeasonBackfillJob_Trigger")
-                // daily at 00:20 UTC — after review-game picks (00:01), before finalizer/spotlight
-                .withSchedule(
-                        CronScheduleBuilder.cronSchedule("0 20 0 * * ?")
-                                .inTimeZone(TimeZone.getTimeZone("UTC"))
-                )
-                .build();
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.player-spotlight", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerPlayerSpotlightJob(@Qualifier("PlayerSpotlightJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("PlayerSpotlightJob_Trigger")
-                // daily at 00:35 UTC — after season jobs settle streak data; avoids midnight pile-up
-                .withSchedule(
-                        CronScheduleBuilder.cronSchedule("0 35 0 * * ?")
-                                .inTimeZone(TimeZone.getTimeZone("UTC"))
-                )
-                .build();
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-all-time", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshAllTimeNightly(@Qualifier("LeaderboardRefreshJob_AllTime") JobDetail job) {
-        // 00:40 UTC, after the seasons finalizer settles season boundaries.
-        return nightly("LeaderboardRefreshJob_AllTime_Nightly_Trigger", job, "0 40 0 * * ?");
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-all-time", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshAllTimeIntraday(@Qualifier("LeaderboardRefreshJob_AllTime") JobDetail job) {
-        return intraday("LeaderboardRefreshJob_AllTime_Intraday_Trigger", job);
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-weekly", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshWeeklyNightly(@Qualifier("LeaderboardRefreshJob_Weekly") JobDetail job) {
-        return nightly("LeaderboardRefreshJob_Weekly_Nightly_Trigger", job, "0 44 0 * * ?");
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-weekly", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshWeeklyIntraday(@Qualifier("LeaderboardRefreshJob_Weekly") JobDetail job) {
-        return intraday("LeaderboardRefreshJob_Weekly_Intraday_Trigger", job);
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-season", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshSeasonNightly(@Qualifier("LeaderboardRefreshJob_Season") JobDetail job) {
-        return nightly("LeaderboardRefreshJob_Season_Nightly_Trigger", job, "0 46 0 * * ?");
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-season", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshSeasonIntraday(@Qualifier("LeaderboardRefreshJob_Season") JobDetail job) {
-        return intraday("LeaderboardRefreshJob_Season_Intraday_Trigger", job);
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-hardest-games", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshHardestGamesNightly(@Qualifier("LeaderboardRefreshJob_HardestGames") JobDetail job) {
-        return nightly("LeaderboardRefreshJob_HardestGames_Nightly_Trigger", job, "0 48 0 * * ?");
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-hardest-games", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshHardestGamesIntraday(@Qualifier("LeaderboardRefreshJob_HardestGames") JobDetail job) {
-        return intraday("LeaderboardRefreshJob_HardestGames_Intraday_Trigger", job);
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-perfect-days", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshPerfectDaysNightly(@Qualifier("LeaderboardRefreshJob_PerfectDays") JobDetail job) {
-        return nightly("LeaderboardRefreshJob_PerfectDays_Nightly_Trigger", job, "0 50 0 * * ?");
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.leaderboard-refresh-perfect-days", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerLeaderboardRefreshPerfectDaysIntraday(@Qualifier("LeaderboardRefreshJob_PerfectDays") JobDetail job) {
-        return intraday("LeaderboardRefreshJob_PerfectDays_Intraday_Trigger", job);
-    }
-
-    /**
-     * Yearly materialization when a Dec1→Dec1 window freezes (00:30 UTC on 1 Dec).
-     * Idempotent: fills any still-missing frozen-year snapshots too.
-     */
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.year-rewind", name = "enabled", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerYearRewindJobYearly(@Qualifier("YearRewindJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("YearRewindJob_Yearly_Trigger")
-                .withSchedule(
-                        CronScheduleBuilder.cronSchedule("0 30 0 1 12 ?")
-                                .inTimeZone(TimeZone.getTimeZone("UTC"))
-                )
-                .build();
-    }
-
-    /**
-     * One-shot backfill shortly after startup so eligible frozen windows are
-     * materialized without waiting for next 1 Dec. Disable via
-     * {@code jobs.year-rewind.backfill-on-startup=false} after the first catch-up.
-     */
-    @Bean
-    @ConditionalOnProperty(prefix = "jobs.year-rewind", name = "backfill-on-startup", havingValue = "true", matchIfMissing = false)
-    public Trigger triggerYearRewindJobBackfill(@Qualifier("YearRewindJob") JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity("YearRewindJob_Backfill_Trigger")
-                .startAt(Date.from(Instant.now().plusSeconds(120)))
-                .withSchedule(simpleSchedule().withRepeatCount(0))
-                .build();
-    }
-
-    private static Trigger nightly(final String identity, final JobDetail job, final String cron) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity(identity)
-                .withSchedule(CronScheduleBuilder.cronSchedule(cron).inTimeZone(TimeZone.getTimeZone("UTC")))
-                .build();
-    }
-
-    /**
-     * Delayed start (not startNow()): a trigger that fires at scheduler startup can run before
-     * LeaderboardMvBootstrapConfig has created the views, or collide with an old process's
-     * still-finishing REFRESH during a redeploy. Every 10 minutes matches the leaderboard-static TTL.
-     */
-    private static Trigger intraday(final String identity, final JobDetail job) {
-        return TriggerBuilder.newTrigger().forJob(job)
-                .withIdentity(identity)
-                .startAt(Date.from(Instant.now().plusSeconds(60)))
-                .withSchedule(simpleSchedule().repeatForever().withIntervalInMinutes(10))
-                .build();
+    static List<TriggerSpec> triggerSpecs() {
+        return TRIGGERS;
     }
 }

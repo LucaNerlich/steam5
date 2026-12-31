@@ -222,7 +222,7 @@ public class ReviewsBucketRepository {
         ));
     }
 
-    public record Bucket(int bucket, Long lower, Long upper, String label, long countInBucket) {
+    public record Bucket(int bucket, Long lower, Long upper, String label, long count) {
     }
 }
 

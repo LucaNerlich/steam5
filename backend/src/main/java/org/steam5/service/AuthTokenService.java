@@ -29,7 +29,7 @@ public class AuthTokenService {
                             Environment environment,
                             UserRepository userRepository) {
         this.userRepository = userRepository;
-        // Fix #8: enforce a minimum key length at startup so a misconfigured or
+        // enforce a minimum key length at startup so a misconfigured or
         // default secret causes an immediate, obvious failure rather than silently
         // running with a weak key in production.
         if (secret == null || secret.length() < 32) {

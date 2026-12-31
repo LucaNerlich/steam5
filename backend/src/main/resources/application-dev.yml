@@ -13,42 +13,18 @@ management:
       show-details: always
     quartz:
       access: unrestricted
-# Logging configuration is in logback-spring.xml
-# File logging can be enabled via LOG_FILE and LOG_PATH environment variables if needed
 jobs:
   steam-app-list:
     enabled: true
   steam-app-reviews:
     enabled: true
-  steam-app-details:
-    enabled: false
   review-game-state:
     enabled: true
   blurhash:
     enabled: true
   reviews-refresh:
     enabled: true
-  seasons-finalizer:
-    enabled: true
   seasons-backfill:
     enabled: true
   player-spotlight:
     enabled: true
-  leaderboard-refresh-all-time:
-    enabled: true
-  leaderboard-refresh-weekly:
-    enabled: true
-  leaderboard-refresh-season:
-    enabled: true
-  leaderboard-refresh-hardest-games:
-    enabled: true
-  leaderboard-refresh-perfect-days:
-    enabled: true
-  year-rewind:
-    enabled: true
-    backfill-on-startup: true
-
-app:
-  leaderboard-mv:
-    bootstrap:
-      enabled: true

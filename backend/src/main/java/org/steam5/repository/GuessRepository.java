@@ -172,50 +172,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
     List<SeasonLongestStreakRow> findSeasonLongestStreaks(@Param("startDate") LocalDate startDate,
                                                           @Param("endDate") LocalDate endDate);
 
-    /**
-     * Current consecutive-day streak per user, computed entirely in SQL. Returns at most one
-     * row per user rather than one row per played day: the window function splits each user's
-     * distinct dates into consecutive runs, and the final filter keeps only the run that is
-     * still active at {@code asOfDate} (ending on that day or the day before).
-     *
-     * <p>This keeps the result sent back to the JVM proportional to the number of players on
-     * the board, not players × days, while preserving the full streak length.</p>
-     */
-    @Query(value = """
-            with user_dates as (
-                select distinct g.steam_id,
-                                g.game_date
-                from guesses g
-                where g.steam_id in (:steamIds)
-                  and g.game_date <= cast(:asOfDate as date)
-            ),
-            grouped as (
-                select steam_id,
-                       game_date,
-                       game_date - (row_number() over (partition by steam_id order by game_date))::int as grp
-                from user_dates
-            ),
-            runs as (
-                select steam_id,
-                       grp,
-                       max(game_date) as end_date,
-                       count(*)::int as streak
-                from grouped
-                group by steam_id, grp
-            )
-            select steam_id as "steamId",
-                   streak as "currentStreak"
-            from runs
-            where end_date >= cast(:asOfDate as date) - 1
-            """, nativeQuery = true)
-    List<UserStreakRow> findCurrentStreaks(@Param("steamIds") List<String> steamIds,
-                                           @Param("asOfDate") LocalDate asOfDate);
-
-    interface UserStreakRow {
-        String getSteamId();
-        Integer getCurrentStreak();
-    }
-
     interface PlayerStreakRow {
         String getSteamId();
         LocalDate getLastPlayed();
@@ -287,12 +243,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
 
     @Query(value = "SELECT steam_id AS steamId, COUNT(*) AS rounds, " +
             "AVG(EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC')) * 60 + EXTRACT(MINUTE FROM (created_at AT TIME ZONE 'UTC'))) AS avgMinutes " +
-            "FROM guesses GROUP BY steam_id HAVING COUNT(*) >= :minRounds " +
-            "ORDER BY avgMinutes ASC, steam_id ASC", nativeQuery = true)
-    List<AvgTimeRow> findUsersByAvgSubmissionTimeAsc(@Param("minRounds") int minRounds);
-
-    @Query(value = "SELECT steam_id AS steamId, COUNT(*) AS rounds, " +
-            "AVG(EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC')) * 60 + EXTRACT(MINUTE FROM (created_at AT TIME ZONE 'UTC'))) AS avgMinutes " +
             "FROM guesses WHERE game_date BETWEEN :startDate AND :endDate " +
             "GROUP BY steam_id HAVING COUNT(*) >= :minRounds " +
             "ORDER BY avgMinutes ASC, steam_id ASC", nativeQuery = true)
@@ -300,32 +250,12 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
                                                              @Param("endDate") LocalDate endDate,
                                                              @Param("minRounds") int minRounds);
 
-    @Query(value = "SELECT steam_id AS steamId, COUNT(*) AS rounds, " +
-            "AVG(EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC')) * 60 + EXTRACT(MINUTE FROM (created_at AT TIME ZONE 'UTC'))) AS avgMinutes " +
-            "FROM guesses GROUP BY steam_id HAVING COUNT(*) >= :minRounds " +
-            "ORDER BY avgMinutes DESC, steam_id ASC", nativeQuery = true)
-    List<AvgTimeRow> findUsersByAvgSubmissionTimeDesc(@Param("minRounds") int minRounds);
-
-    @Query(value = "SELECT steam_id AS steamId, COUNT(*) AS rounds, " +
-            "AVG(EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC')) * 60 + EXTRACT(MINUTE FROM (created_at AT TIME ZONE 'UTC'))) AS avgMinutes " +
-            "FROM guesses WHERE game_date BETWEEN :startDate AND :endDate " +
-            "GROUP BY steam_id HAVING COUNT(*) >= :minRounds " +
-            "ORDER BY avgMinutes DESC, steam_id ASC", nativeQuery = true)
-    List<AvgTimeRow> findUsersByAvgSubmissionTimeDescInRange(@Param("startDate") LocalDate startDate,
-                                                              @Param("endDate") LocalDate endDate,
-                                                              @Param("minRounds") int minRounds);
-
     // Highest average points per guess
     interface AvgPointsRow {
         String getSteamId();
         Double getAvgPoints();
         Long getRounds();
     }
-
-    @Query(value = "SELECT steam_id AS steamId, AVG(points) AS avgPoints, COUNT(*) AS rounds " +
-            "FROM guesses GROUP BY steam_id HAVING COUNT(*) >= :minRounds " +
-            "ORDER BY avgPoints DESC, rounds DESC, steam_id ASC", nativeQuery = true)
-    List<AvgPointsRow> findUsersByAvgPointsDesc(@Param("minRounds") int minRounds);
 
     @Query(value = "SELECT steam_id AS steamId, AVG(points) AS avgPoints, COUNT(*) AS rounds " +
             "FROM guesses WHERE game_date BETWEEN :startDate AND :endDate " +
@@ -344,13 +274,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
 
     @Query(value = "SELECT steam_id AS steamId, " +
             "SUM(CASE WHEN points = 5 THEN 1 ELSE 0 END) AS perfects, COUNT(*) AS rounds " +
-            "FROM guesses GROUP BY steam_id " +
-            "HAVING COUNT(*) >= :minRounds AND SUM(CASE WHEN points = 5 THEN 1 ELSE 0 END) > 0 " +
-            "ORDER BY perfects DESC, rounds DESC, steam_id ASC", nativeQuery = true)
-    List<PerfectRoundsRow> findUsersByPerfectRoundsDesc(@Param("minRounds") int minRounds);
-
-    @Query(value = "SELECT steam_id AS steamId, " +
-            "SUM(CASE WHEN points = 5 THEN 1 ELSE 0 END) AS perfects, COUNT(*) AS rounds " +
             "FROM guesses WHERE game_date BETWEEN :startDate AND :endDate " +
             "GROUP BY steam_id " +
             "HAVING COUNT(*) >= :minRounds AND SUM(CASE WHEN points = 5 THEN 1 ELSE 0 END) > 0 " +
@@ -365,30 +288,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
         Long getPerfectDays();
         Long getRounds();
     }
-
-    // Multi-scan CTE query. Cached in service layer today; consider a window-function rewrite if data volume grows.
-    @Query(value = "WITH day_rounds AS (\n" +
-            "  SELECT pick_date AS game_date, COUNT(*) AS rounds_per_day\n" +
-            "  FROM review_game_pick\n" +
-            "  GROUP BY pick_date\n" +
-            "), user_day AS (\n" +
-            "  SELECT g.steam_id, g.game_date, SUM(g.points) AS day_points, MAX(dr.rounds_per_day) AS rounds_per_day\n" +
-            "  FROM guesses g JOIN day_rounds dr USING (game_date)\n" +
-            "  GROUP BY g.steam_id, g.game_date\n" +
-            "), user_counts AS (\n" +
-            "  SELECT steam_id, COUNT(*) AS rounds FROM guesses GROUP BY steam_id\n" +
-            "), perfects AS (\n" +
-            "  SELECT steam_id, COUNT(*) AS perfect_days\n" +
-            "  FROM user_day\n" +
-            "  WHERE day_points = 5 * rounds_per_day\n" +
-            "  GROUP BY steam_id\n" +
-            ")\n" +
-            "SELECT p.steam_id AS steamId, p.perfect_days AS perfectDays, uc.rounds AS rounds\n" +
-            "FROM perfects p JOIN user_counts uc ON uc.steam_id = p.steam_id\n" +
-            "WHERE uc.rounds >= :minRounds\n" +
-            "ORDER BY p.perfect_days DESC, uc.rounds DESC, p.steam_id ASC"
-            , nativeQuery = true)
-    List<PerfectDaysRow> findUsersByPerfectDaysDesc(@Param("minRounds") int minRounds);
 
     // Multi-scan CTE query. Cached in service layer today; consider a window-function rewrite if data volume grows.
     @Query(value = "WITH day_rounds AS (\n" +
@@ -418,31 +317,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
                                                             @Param("endDate") LocalDate endDate,
                                                             @Param("minRounds") int minRounds);
 
-    /**
-     * Perfect-day count for one user, using the same definition as the perfect-days
-     * leaderboard: the user's points on a day equal 5 × that day's generated round count.
-     * The join drops days without generated picks, which would otherwise make a 0-point
-     * day look perfect.
-     */
-    @Query(value = """
-            SELECT COUNT(*)
-            FROM (
-                SELECT g.game_date AS game_date,
-                       SUM(g.points) AS day_points
-                FROM guesses g
-                WHERE g.steam_id = :steamId
-                GROUP BY g.game_date
-            ) ud
-            JOIN (
-                SELECT p.pick_date AS game_date,
-                       COUNT(*) AS rounds_per_day
-                FROM review_game_pick p
-                GROUP BY p.pick_date
-            ) dr ON dr.game_date = ud.game_date
-            WHERE ud.day_points = 5 * dr.rounds_per_day
-            """, nativeQuery = true)
-    long countPerfectDaysForUser(@Param("steamId") String steamId);
-
     // Daily average scores
     interface DailyAvgScoreRow {
         LocalDate getGameDate();
@@ -458,20 +332,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
         Long getPlayerCount();
         String getAppName();
     }
-
-    @Query(value = "SELECT game_date AS gameDate, AVG(points) AS avgScore, COUNT(DISTINCT steam_id) AS playerCount " +
-            "FROM guesses " +
-            "GROUP BY game_date " +
-            "HAVING COUNT(DISTINCT steam_id) >= 5 " +
-            "ORDER BY avgScore DESC", nativeQuery = true)
-    List<DailyAvgScoreRow> findDailyAvgScoresDesc();
-
-    @Query(value = "SELECT game_date AS gameDate, AVG(points) AS avgScore, COUNT(DISTINCT steam_id) AS playerCount " +
-            "FROM guesses " +
-            "GROUP BY game_date " +
-            "HAVING COUNT(DISTINCT steam_id) >= 5 " +
-            "ORDER BY avgScore ASC", nativeQuery = true)
-    List<DailyAvgScoreRow> findDailyAvgScoresAsc();
 
     @Query(value = "SELECT game_date AS gameDate, AVG(points) AS avgScore, COUNT(DISTINCT steam_id) AS playerCount " +
             "FROM guesses " +
@@ -508,26 +368,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
             "  SELECT steam_id, game_date,\n" +
             "    EXTRACT(EPOCH FROM (MAX(created_at) - MIN(created_at))) AS diff_seconds\n" +
             "  FROM guesses\n" +
-            "  GROUP BY steam_id, game_date\n" +
-            "  HAVING COUNT(*) >= 2\n" +  // At least 2 guesses per day
-            "), user_totals AS (\n" +
-            "  SELECT steam_id, SUM(diff_seconds)::BIGINT AS total_seconds\n" +
-            "  FROM daily_diffs\n" +
-            "  GROUP BY steam_id\n" +
-            "), user_counts AS (\n" +
-            "  SELECT steam_id, COUNT(*) AS rounds FROM guesses GROUP BY steam_id\n" +
-            ")\n" +
-            "SELECT ut.steam_id AS steamId, ut.total_seconds AS totalSeconds, uc.rounds AS rounds\n" +
-            "FROM user_totals ut JOIN user_counts uc ON uc.steam_id = ut.steam_id\n" +
-            "WHERE uc.rounds >= :minRounds\n" +
-            "ORDER BY ut.total_seconds ASC, uc.rounds DESC, ut.steam_id ASC", nativeQuery = true)
-    List<DailyTimeDiffRow> findUsersByDailyTimeDiffAsc(@Param("minRounds") int minRounds);
-
-    // Multi-scan CTE query. Cached in service layer today; consider a window-function rewrite if data volume grows.
-    @Query(value = "WITH daily_diffs AS (\n" +
-            "  SELECT steam_id, game_date,\n" +
-            "    EXTRACT(EPOCH FROM (MAX(created_at) - MIN(created_at))) AS diff_seconds\n" +
-            "  FROM guesses\n" +
             "  WHERE game_date BETWEEN :startDate AND :endDate\n" +
             "  GROUP BY steam_id, game_date\n" +
             "  HAVING COUNT(*) >= 2\n" +  // At least 2 guesses per day
@@ -545,49 +385,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
     List<DailyTimeDiffRow> findUsersByDailyTimeDiffAscInRange(@Param("startDate") LocalDate startDate,
                                                                @Param("endDate") LocalDate endDate,
                                                                @Param("minRounds") int minRounds);
-
-    // Multi-scan CTE query. Cached in service layer today; consider a window-function rewrite if data volume grows.
-    @Query(value = "WITH daily_diffs AS (\n" +
-            "  SELECT steam_id, game_date,\n" +
-            "    EXTRACT(EPOCH FROM (MAX(created_at) - MIN(created_at))) AS diff_seconds\n" +
-            "  FROM guesses\n" +
-            "  GROUP BY steam_id, game_date\n" +
-            "  HAVING COUNT(*) >= 2\n" +  // At least 2 guesses per day
-            "), user_totals AS (\n" +
-            "  SELECT steam_id, SUM(diff_seconds)::BIGINT AS total_seconds\n" +
-            "  FROM daily_diffs\n" +
-            "  GROUP BY steam_id\n" +
-            "), user_counts AS (\n" +
-            "  SELECT steam_id, COUNT(*) AS rounds FROM guesses GROUP BY steam_id\n" +
-            ")\n" +
-            "SELECT ut.steam_id AS steamId, ut.total_seconds AS totalSeconds, uc.rounds AS rounds\n" +
-            "FROM user_totals ut JOIN user_counts uc ON uc.steam_id = ut.steam_id\n" +
-            "WHERE uc.rounds >= :minRounds\n" +
-            "ORDER BY ut.total_seconds DESC, uc.rounds DESC, ut.steam_id ASC", nativeQuery = true)
-    List<DailyTimeDiffRow> findUsersByDailyTimeDiffDesc(@Param("minRounds") int minRounds);
-
-    // Multi-scan CTE query. Cached in service layer today; consider a window-function rewrite if data volume grows.
-    @Query(value = "WITH daily_diffs AS (\n" +
-            "  SELECT steam_id, game_date,\n" +
-            "    EXTRACT(EPOCH FROM (MAX(created_at) - MIN(created_at))) AS diff_seconds\n" +
-            "  FROM guesses\n" +
-            "  WHERE game_date BETWEEN :startDate AND :endDate\n" +
-            "  GROUP BY steam_id, game_date\n" +
-            "  HAVING COUNT(*) >= 2\n" +  // At least 2 guesses per day
-            "), user_totals AS (\n" +
-            "  SELECT steam_id, SUM(diff_seconds)::BIGINT AS total_seconds\n" +
-            "  FROM daily_diffs\n" +
-            "  GROUP BY steam_id\n" +
-            "), user_counts AS (\n" +
-            "  SELECT steam_id, COUNT(*) AS rounds FROM guesses WHERE game_date BETWEEN :startDate AND :endDate GROUP BY steam_id\n" +
-            ")\n" +
-            "SELECT ut.steam_id AS steamId, ut.total_seconds AS totalSeconds, uc.rounds AS rounds\n" +
-            "FROM user_totals ut JOIN user_counts uc ON uc.steam_id = ut.steam_id\n" +
-            "WHERE uc.rounds >= :minRounds\n" +
-            "ORDER BY ut.total_seconds DESC, uc.rounds DESC, ut.steam_id ASC", nativeQuery = true)
-    List<DailyTimeDiffRow> findUsersByDailyTimeDiffDescInRange(@Param("startDate") LocalDate startDate,
-                                                                @Param("endDate") LocalDate endDate,
-                                                                @Param("minRounds") int minRounds);
 
     /**
      * Minimal row shape for the player-spotlight eligibility query. Unlike the leaderboard
@@ -620,43 +417,6 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
             """, nativeQuery = true)
     List<AllTimeStatsRow> aggregateAllTimeStatsHavingMinRounds(@Param("minRounds") long minRounds);
 
-    interface UserStatsRow {
-        String getSteamId();
-        Long getTotalPoints();
-        Long getRounds();
-        Long getHits();
-        Long getFlops();
-        Long getTooHigh();
-        Long getTooLow();
-        Double getAvgPoints();
-    }
-
-    /**
-     * Full career aggregates for one user, without materializing every Guess row. Mirrors the
-     * columns of {@code mv_leaderboard_all_time} so the profile endpoint stays exact even
-     * between materialized-view refreshes.
-     */
-    @Query(value = """
-            SELECT g.steam_id AS "steamId",
-                   SUM(g.points) AS "totalPoints",
-                   COUNT(*) AS "rounds",
-                   SUM(CASE WHEN g.selected_bucket = g.actual_bucket THEN 1 ELSE 0 END) AS "hits",
-                   SUM(CASE WHEN g.points = 0 THEN 1 ELSE 0 END) AS "flops",
-                   SUM(CASE WHEN
-                       CAST(NULLIF(regexp_replace(g.selected_bucket, '^(\\d+).*', '\\1'), '') AS BIGINT) >
-                       CAST(NULLIF(regexp_replace(g.actual_bucket,   '^(\\d+).*', '\\1'), '') AS BIGINT)
-                   THEN 1 ELSE 0 END) AS "tooHigh",
-                   SUM(CASE WHEN
-                       CAST(NULLIF(regexp_replace(g.selected_bucket, '^(\\d+).*', '\\1'), '') AS BIGINT) <
-                       CAST(NULLIF(regexp_replace(g.actual_bucket,   '^(\\d+).*', '\\1'), '') AS BIGINT)
-                   THEN 1 ELSE 0 END) AS "tooLow",
-                   AVG(g.points) AS "avgPoints"
-            FROM guesses g
-            WHERE g.steam_id = :steamId
-            GROUP BY g.steam_id
-            """, nativeQuery = true)
-    List<UserStatsRow> findAllTimeStatsForUser(@Param("steamId") String steamId);
-
     interface YearStatsRow {
         String getSteamId();
         Long getTotalPoints();
@@ -671,7 +431,7 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
     }
 
     /**
-     * Year-window aggregates for one user. {@code endExclusive} is the first day
+     * Date-window aggregates for one user. {@code endExclusive} is the first day
      * after the window (half-open {@code [startInclusive, endExclusive)}).
      */
     @Query(value = """
@@ -708,6 +468,8 @@ public interface GuessRepository extends JpaRepository<Guess, Long> {
 
     /**
      * Perfect days in range: day points equal 5 × that day's generated round count.
+     * The join drops days without generated picks, which would otherwise make a 0-point
+     * day look perfect.
      */
     @Query(value = """
             SELECT ud.game_date AS "gameDate",

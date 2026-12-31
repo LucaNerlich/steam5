@@ -48,7 +48,7 @@ class BlurhashScreenshotsJobTest {
     private BlurhashService service;
     private ScreenshotRepository screenshotRepository;
     private IngestStateRepository ingestStateRepository;
-    private JobsConfig.Blurhash blurhashConfig;
+    private JobsConfig.BatchLimit blurhashConfig;
     private BlurhashScreenshotsJob job;
 
     @BeforeEach
@@ -57,7 +57,7 @@ class BlurhashScreenshotsJobTest {
         screenshotRepository = mock(ScreenshotRepository.class);
         final DomainCacheEvictor cacheEvictor = mock(DomainCacheEvictor.class);
         final JobsConfig jobsConfig = mock(JobsConfig.class);
-        blurhashConfig = mock(JobsConfig.Blurhash.class);
+        blurhashConfig = mock(JobsConfig.BatchLimit.class);
         when(jobsConfig.getBlurhash()).thenReturn(blurhashConfig);
         when(blurhashConfig.getBatchLimit()).thenReturn(100);
         ingestStateRepository = mock(IngestStateRepository.class);

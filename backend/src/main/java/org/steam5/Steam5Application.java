@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableJpaRepositories
 @EnableScheduling
 @EnableCaching
-@EnableAsync   // Fix #11: enables @Async on SteamUserService.updateUserProfile()
+@EnableAsync   // enables @Async on SteamUserService.updateUserProfile()
 @EnableConfigurationProperties
 public class Steam5Application {
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import PerfCard from "./PerfCard";
 
 type Round = { selectedBucket: string; actualBucket: string };
 
@@ -48,8 +49,7 @@ export default function BucketCallouts({rounds}: { rounds: Round[] }): React.Rea
     const hasData = best !== null;
 
     return (
-        <div className="perf-card">
-            <div className="perf-card__title">Best &amp; worst bucket</div>
+        <PerfCard title="Best & worst bucket">
             {!hasData ? (
                 <p style={{color: "var(--color-muted)", fontSize: "0.85rem", margin: "0.25rem 0"}}>
                     Need at least {MIN_ROUNDS} rounds per bucket
@@ -74,6 +74,6 @@ export default function BucketCallouts({rounds}: { rounds: Round[] }): React.Rea
                     )}
                 </div>
             )}
-        </div>
+        </PerfCard>
     );
 }

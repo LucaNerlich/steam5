@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {bucketOutcome, flattenDayRounds, outcomeCounts, recentRounds, validatedResultsForDay, cutoffDateString} from './rounds';
+import {bucketOutcome, flattenDayRounds, outcomeCounts, recentRounds, validatedResultsForDay, cutoffDateString, roundsInWindow} from './rounds';
 
 const round = (roundIndex: number, appId: number) => ({
     roundIndex,
@@ -123,5 +123,20 @@ describe('cutoffDateString', () => {
         expect(cutoffDateString(1, '2099-01-01')).toBe('2099-01-01');
         expect(cutoffDateString(30, '2099-01-01')).toBe('2098-12-03');
         expect(cutoffDateString(30, '2099-03-01')).toBe('2099-01-31');
+    });
+});
+
+describe('roundsInWindow', () => {
+    it('keeps both inclusive window boundaries and drops undated rounds', () => {
+        const rounds = [
+            {id: 'before', date: '2098-12-03'},
+            {id: 'cutoff', date: '2098-12-04'},
+            {id: 'today', date: '2099-01-02'},
+            {id: 'after', date: '2099-01-03'},
+            {id: 'undated'},
+        ];
+
+        expect(roundsInWindow(rounds, 30, '2099-01-02').map(r => r.id))
+            .toEqual(['cutoff', 'today']);
     });
 });

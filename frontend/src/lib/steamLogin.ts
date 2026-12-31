@@ -3,7 +3,6 @@ import {BACKEND_ORIGIN} from './backend';
 /**
  * Builds the Steam login URL with the configured authentication callback.
  *
- * @returns The Steam login endpoint URL with an encoded callback URL.
  */
 export function buildSteamLoginUrl(): string {
     const envBase = process.env.NEXT_PUBLIC_DOMAIN;

@@ -13,26 +13,69 @@ export function storageKeyForDate(gameDate: string): string {
     return `review-guesser:${gameDate}`;
 }
 
-export function loadDay(gameDate: string): StoredDay | null {
+export function readStorageItem(key: string): string | null {
     try {
-        const raw = typeof window !== 'undefined' ? window.localStorage.getItem(storageKeyForDate(gameDate)) : null;
-        return raw ? (JSON.parse(raw) as StoredDay) : null;
+        return window.localStorage.getItem(key);
     } catch {
         return null;
     }
 }
 
-export function saveRound(gameDate: string, roundIndex: number, totalRounds: number, data: RoundResult): StoredDay | null {
+export function writeStorageItem(key: string, value: string): boolean {
     try {
-        const key = storageKeyForDate(gameDate);
-        const prev = loadDay(gameDate) ?? {totalRounds, results: {}};
-        prev.totalRounds = totalRounds;
-        prev.results[roundIndex] = data;
-        window.localStorage.setItem(key, JSON.stringify(prev));
-        return prev;
+        window.localStorage.setItem(key, value);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export function removeStorageItem(key: string): void {
+    try {
+        window.localStorage.removeItem(key);
+    } catch {
+    }
+}
+
+function storedKeys(): string[] {
+    try {
+        const keys: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+            const key = window.localStorage.key(i);
+            if (key) keys.push(key);
+        }
+        return keys;
+    } catch {
+        return [];
+    }
+}
+
+function parseStoredDay(raw: string | null): StoredDay | null {
+    if (!raw) return null;
+    try {
+        return JSON.parse(raw) as StoredDay;
     } catch {
         return null;
     }
+}
+
+export function loadDay(gameDate: string): StoredDay | null {
+    return parseStoredDay(readStorageItem(storageKeyForDate(gameDate)));
+}
+
+export function saveRound(gameDate: string, roundIndex: number, totalRounds: number, data: RoundResult): StoredDay | null {
+    const prev = loadDay(gameDate) ?? {totalRounds, results: {}};
+    prev.totalRounds = totalRounds;
+    prev.results[roundIndex] = data;
+    let serialized: string;
+    try {
+        serialized = JSON.stringify(prev);
+    } catch {
+        return null;
+    }
+    if (!writeStorageItem(storageKeyForDate(gameDate), serialized)) return null;
+    notifyStoredDayChanged();
+    return prev;
 }
 
 const STORAGE_PREFIX = 'review-guesser:';
@@ -51,35 +94,60 @@ function isArchivedKey(key: string, beforeDate: string): boolean {
  * show past dates, so wiping today's progress is outside their stated scope.
  */
 export function clearAll(beforeDate: string = todayUtc()): void {
-    try {
-        const toDelete: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && isArchivedKey(k, beforeDate)) toDelete.push(k);
-        }
-        toDelete.forEach(k => localStorage.removeItem(k));
-    } catch {
+    for (const key of storedKeys()) {
+        if (isArchivedKey(key, beforeDate)) removeStorageItem(key);
     }
+    notifyStoredDayChanged();
 }
 
 export function clearDay(gameDate: string): void {
-    try {
-        const key = storageKeyForDate(gameDate);
-        window.localStorage.removeItem(key);
-    } catch {
-    }
+    removeStorageItem(storageKeyForDate(gameDate));
+    notifyStoredDayChanged();
 }
 
 export function hasAny(beforeDate: string = todayUtc()): boolean {
-    try {
-        for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && isArchivedKey(k, beforeDate)) return true;
-        }
-        return false;
-    } catch {
-        return false;
-    }
+    return storedKeys().some((key) => isArchivedKey(key, beforeDate));
 }
 
+// localStorage is an external system React cannot observe, so the stored day is
+// read through useSyncExternalStore instead of being mirrored into component
+// state by an effect. The snapshot is cached because getSnapshot must return a
+// stable value between writes; it is validated against the raw localStorage
+// string, which also picks up same-tab writes made by other components.
+const snapshotCache = new Map<string, { raw: string | null; value: StoredDay | null }>();
 
+export function readStoredDaySnapshot(gameDate: string): StoredDay | null {
+    const raw = readStorageItem(storageKeyForDate(gameDate));
+    const cached = snapshotCache.get(gameDate);
+    if (!cached || cached.raw !== raw) {
+        const entry = {raw, value: parseStoredDay(raw)};
+        snapshotCache.set(gameDate, entry);
+        return entry.value;
+    }
+    return cached.value;
+}
+
+const subscribers = new Set<() => void>();
+
+export function notifyStoredDayChanged(): void {
+    if (typeof window === "undefined") return;
+    snapshotCache.clear();
+    for (const subscriber of subscribers) subscriber();
+}
+
+export function subscribeStoredDay(onStoreChange: () => void): () => void {
+    subscribers.add(onStoreChange);
+    const handleStorage = (event: StorageEvent) => {
+        if (event.storageArea === window.localStorage) notifyStoredDayChanged();
+    };
+    const handleVisibilityChange = () => {
+        if (document.visibilityState === "visible") notifyStoredDayChanged();
+    };
+    window.addEventListener("storage", handleStorage);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+        subscribers.delete(onStoreChange);
+        window.removeEventListener("storage", handleStorage);
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+}

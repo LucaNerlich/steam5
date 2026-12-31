@@ -46,7 +46,9 @@ html:has(.leaderboard-layout) {
     transition: transform 250ms ease, width 250ms ease, height 250ms ease;
 }
 
-.leaderboard__toggle-indicator.is-ready {
+.leaderboard__toggle-indicator.is-ready,
+.leaderboard__table th[aria-sort="ascending"] button.sortable .sort-indicator,
+.leaderboard__table th[aria-sort="descending"] button.sortable .sort-indicator {
     opacity: 1;
 }
 
@@ -139,7 +141,8 @@ html:has(.leaderboard-layout) {
     cursor: pointer;
 }
 
-.leaderboard__table th button.sortable:hover {
+.leaderboard__table th button.sortable:hover,
+.leaderboard__profile:hover {
     text-decoration: underline;
 }
 
@@ -148,18 +151,9 @@ html:has(.leaderboard-layout) {
     opacity: 0.7;
 }
 
-.leaderboard__table th[aria-sort="ascending"] button.sortable .sort-indicator,
-.leaderboard__table th[aria-sort="descending"] button.sortable .sort-indicator {
-    opacity: 1;
-}
-
 .leaderboard__profile {
     color: var(--color-muted);
     text-decoration: none;
-}
-
-.leaderboard__profile:hover {
-    text-decoration: underline;
 }
 
 .leaderboard__profile-link {
@@ -241,12 +235,8 @@ html:has(.leaderboard-layout) {
     }
 
     /* The name column is too narrow on mobile to also fit an achievement
-       badge without squeezing the player name unreadably short. */
-    .leaderboard__achievement {
-        display: none;
-    }
-
-    /* Hide Flops, Too High, and Too Low on mobile to save space */
+       badge; hide it (and Flops, Too High, Too Low) to save space. */
+    .leaderboard__achievement,
     .leaderboard__table th:nth-child(7),
     .leaderboard__table td:nth-child(7), /* Flops */
     .leaderboard__table th:nth-child(8),
@@ -291,7 +281,8 @@ html:has(.leaderboard-layout) {
     transition: background 100ms ease;
 }
 
-.achievements-list__item:hover {
+.achievements-list__item:hover,
+.leaderboard__table tbody tr:hover td {
     background: color-mix(in srgb, var(--color-primary) 4%, var(--color-surface));
 }
 
@@ -332,9 +323,5 @@ html:has(.leaderboard-layout) {
 /* Leaderboard row hover */
 .leaderboard__table tbody tr {
     transition: background 100ms ease;
-}
-
-.leaderboard__table tbody tr:hover td {
-    background: color-mix(in srgb, var(--color-primary) 4%, var(--color-surface));
 }
 

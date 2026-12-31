@@ -1,4 +1,4 @@
-import {BACKEND_ORIGIN, BACKEND_TIMEOUT_MS} from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 import type {ReviewGameState} from "@/types/review-game";
 
 /**
@@ -10,15 +10,11 @@ export async function loadTodayState(options: {
     baseUrl?: string;
     timeoutMs?: number;
 } = {}): Promise<ReviewGameState | null> {
-    try {
-        const res = await fetch(`${options.baseUrl ?? BACKEND_ORIGIN}/api/review-game/today`, {
-            headers: {accept: "application/json"},
-            next: {revalidate: 60, tags: ["round-today"]},
-            signal: AbortSignal.timeout(options.timeoutMs ?? BACKEND_TIMEOUT_MS),
-        });
-        if (!res.ok) return null;
-        return await res.json() as ReviewGameState;
-    } catch {
-        return null;
-    }
+    const {data} = await fetchBackendJson<ReviewGameState>("/api/review-game/today", {
+        baseUrl: options.baseUrl,
+        timeoutMs: options.timeoutMs,
+        revalidate: 60,
+        tags: ["round-today"],
+    });
+    return data;
 }

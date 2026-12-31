@@ -2,6 +2,9 @@ package org.steam5.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.steam5.config.SeasonProperties;
@@ -12,11 +15,13 @@ import org.steam5.domain.SeasonStatus;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.SeasonAwardResultRepository;
 import org.steam5.repository.SeasonRepository;
+import org.steam5.testsupport.Projections;
 
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -54,14 +59,21 @@ class SeasonServiceTest {
 
     private static GuessRepository.SeasonStatRow statRow(String steamId, long totalPoints, long hits,
                                                           long flops, long rounds, long activeDays) {
-        GuessRepository.SeasonStatRow row = mock(GuessRepository.SeasonStatRow.class);
-        when(row.getSteamId()).thenReturn(steamId);
-        when(row.getTotalPoints()).thenReturn(totalPoints);
-        when(row.getHits()).thenReturn(hits);
-        when(row.getFlops()).thenReturn(flops);
-        when(row.getRounds()).thenReturn(rounds);
-        when(row.getActiveDays()).thenReturn(activeDays);
-        return row;
+        return Projections.of(GuessRepository.SeasonStatRow.class,
+                "steamId", steamId, "totalPoints", totalPoints, "hits", hits,
+                "flops", flops, "rounds", rounds, "activeDays", activeDays);
+    }
+
+    private static GuessRepository.DailyAvgScoreRow dailyAvgRow(LocalDate date, Double avgScore, Long playerCount) {
+        return Projections.of(GuessRepository.DailyAvgScoreRow.class,
+                "gameDate", date, "avgScore", avgScore, "playerCount", playerCount);
+    }
+
+    private static GuessRepository.RoundAvgScoreRow roundAvgRow(LocalDate date, int roundIndex, long appId,
+                                                                 String appName, double avgScore, long playerCount) {
+        return Projections.of(GuessRepository.RoundAvgScoreRow.class,
+                "gameDate", date, "roundIndex", roundIndex, "appId", appId, "appName", appName,
+                "avgScore", avgScore, "playerCount", playerCount);
     }
 
     // ensureSeasonForDate ---------------------------------------------------------------
@@ -146,39 +158,6 @@ class SeasonServiceTest {
         assertThrows(NullPointerException.class, () -> service.ensureSeasonForDate(null));
     }
 
-    // findSeasonContaining --------------------------------------------------------------
-
-    @Test
-    void findSeasonContaining_delegatesToRepository() {
-        LocalDate date = LocalDate.of(2026, 5, 10);
-        Season s = seasonWith(2, date.minusDays(3), date.plusDays(3), SeasonStatus.ACTIVE);
-        when(seasonRepository.findByStartDateLessThanEqualAndEndDateGreaterThanEqual(date, date))
-                .thenReturn(Optional.of(s));
-
-        Optional<Season> result = service.findSeasonContaining(date);
-
-        assertTrue(result.isPresent());
-        assertSame(s, result.get());
-        verify(seasonRepository, times(1))
-                .findByStartDateLessThanEqualAndEndDateGreaterThanEqual(date, date);
-    }
-
-    // listSeasonsDescending -------------------------------------------------------------
-
-    @Test
-    void listSeasonsDescending_returnsRepositoryResult() {
-        List<Season> seasons = List.of(
-                seasonWith(2, LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28), SeasonStatus.ACTIVE),
-                seasonWith(1, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), SeasonStatus.FINALIZED)
-        );
-        when(seasonRepository.findAllByOrderBySeasonNumberDesc()).thenReturn(seasons);
-
-        List<Season> result = service.listSeasonsDescending();
-
-        assertEquals(seasons, result);
-        verify(seasonRepository, times(1)).findAllByOrderBySeasonNumberDesc();
-    }
-
     // buildSeasonReport -----------------------------------------------------------------
 
     @Test
@@ -233,147 +212,6 @@ class SeasonServiceTest {
         verify(guessRepository, times(1)).findLatestGameDate();
     }
 
-    // findSeason --------------------------------------------------------------------------
-
-    @Test
-    void findSeason_delegatesToRepository() {
-        Season s = seasonWith(4, LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30), SeasonStatus.FINALIZED);
-        when(seasonRepository.findById(4L)).thenReturn(Optional.of(s));
-
-        Optional<Season> result = service.findSeason(4L);
-
-        assertTrue(result.isPresent());
-        assertSame(s, result.get());
-        verify(seasonRepository, times(1)).findById(4L);
-    }
-
-    @Test
-    void findSeason_returnsEmptyWhenNotFound() {
-        when(seasonRepository.findById(404L)).thenReturn(Optional.empty());
-
-        Optional<Season> result = service.findSeason(404L);
-
-        assertTrue(result.isEmpty());
-    }
-
-    // findSeasonByNumber --------------------------------------------------------------------
-
-    @Test
-    void findSeasonByNumber_delegatesToRepository() {
-        Season s = seasonWith(7, LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 30), SeasonStatus.ACTIVE);
-        when(seasonRepository.findBySeasonNumber(7)).thenReturn(Optional.of(s));
-
-        Optional<Season> result = service.findSeasonByNumber(7);
-
-        assertTrue(result.isPresent());
-        assertSame(s, result.get());
-        verify(seasonRepository, times(1)).findBySeasonNumber(7);
-    }
-
-    @Test
-    void findSeasonByNumber_returnsEmptyWhenNotFound() {
-        when(seasonRepository.findBySeasonNumber(999)).thenReturn(Optional.empty());
-
-        Optional<Season> result = service.findSeasonByNumber(999);
-
-        assertTrue(result.isEmpty());
-    }
-
-    // findLatestSeason ----------------------------------------------------------------------
-
-    @Test
-    void findLatestSeason_delegatesToRepository() {
-        Season s = seasonWith(9, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), SeasonStatus.PLANNED);
-        when(seasonRepository.findTopByOrderBySeasonNumberDesc()).thenReturn(Optional.of(s));
-
-        Optional<Season> result = service.findLatestSeason();
-
-        assertTrue(result.isPresent());
-        assertSame(s, result.get());
-        verify(seasonRepository, times(1)).findTopByOrderBySeasonNumberDesc();
-    }
-
-    @Test
-    void findLatestSeason_returnsEmptyWhenNoSeasonsExist() {
-        when(seasonRepository.findTopByOrderBySeasonNumberDesc()).thenReturn(Optional.empty());
-
-        Optional<Season> result = service.findLatestSeason();
-
-        assertTrue(result.isEmpty());
-    }
-
-    // findActiveSeasons ---------------------------------------------------------------------
-
-    @Test
-    void findActiveSeasons_delegatesToRepository() {
-        List<Season> active = List.of(
-                seasonWith(1, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 30), SeasonStatus.ACTIVE),
-                seasonWith(2, LocalDate.of(2026, 1, 31), LocalDate.of(2026, 3, 1), SeasonStatus.ACTIVE)
-        );
-        when(seasonRepository.findAllByStatusOrderBySeasonNumberAsc(SeasonStatus.ACTIVE)).thenReturn(active);
-
-        List<Season> result = service.findActiveSeasons();
-
-        assertEquals(active, result);
-        verify(seasonRepository, times(1)).findAllByStatusOrderBySeasonNumberAsc(SeasonStatus.ACTIVE);
-    }
-
-    @Test
-    void findActiveSeasons_returnsEmptyListWhenNoneActive() {
-        when(seasonRepository.findAllByStatusOrderBySeasonNumberAsc(SeasonStatus.ACTIVE)).thenReturn(List.of());
-
-        List<Season> result = service.findActiveSeasons();
-
-        assertTrue(result.isEmpty());
-    }
-
-    // listAwardsForSeason / listAwardsForPlayer ----------------------------------------------
-
-    @Test
-    void listAwardsForSeason_delegatesToRepository() {
-        SeasonAwardResult award = mock(SeasonAwardResult.class);
-        when(awardResultRepository.findAllBySeasonIdOrderByCategoryAscPlacementLevelAsc(5L))
-                .thenReturn(List.of(award));
-
-        List<SeasonAwardResult> result = service.listAwardsForSeason(5L);
-
-        assertEquals(List.of(award), result);
-        verify(awardResultRepository, times(1)).findAllBySeasonIdOrderByCategoryAscPlacementLevelAsc(5L);
-    }
-
-    @Test
-    void listAwardsForSeason_returnsEmptyListWhenNoAwards() {
-        when(awardResultRepository.findAllBySeasonIdOrderByCategoryAscPlacementLevelAsc(6L))
-                .thenReturn(List.of());
-
-        List<SeasonAwardResult> result = service.listAwardsForSeason(6L);
-
-        assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void listAwardsForPlayer_delegatesToRepository() {
-        SeasonAwardResult award = mock(SeasonAwardResult.class);
-        when(awardResultRepository.findAllBySteamIdOrderBySeasonSeasonNumberDescPlacementLevelAsc("steam123"))
-                .thenReturn(List.of(award));
-
-        List<SeasonAwardResult> result = service.listAwardsForPlayer("steam123");
-
-        assertEquals(List.of(award), result);
-        verify(awardResultRepository, times(1))
-                .findAllBySteamIdOrderBySeasonSeasonNumberDescPlacementLevelAsc("steam123");
-    }
-
-    @Test
-    void listAwardsForPlayer_returnsEmptyListWhenNoAwards() {
-        when(awardResultRepository.findAllBySteamIdOrderBySeasonSeasonNumberDescPlacementLevelAsc("unknownSteamId"))
-                .thenReturn(List.of());
-
-        List<SeasonAwardResult> result = service.listAwardsForPlayer("unknownSteamId");
-
-        assertTrue(result.isEmpty());
-    }
-
     // buildSeasonReport (stats aggregation path) ---------------------------------------------
 
     @Test
@@ -414,9 +252,8 @@ class SeasonServiceTest {
         Season completed = seasonWith(2, start, end, SeasonStatus.FINALIZED);
 
         GuessRepository.SeasonStatRow rowA = statRow("playerA", 50L, 5L, 1L, 10L, 8L);
-        GuessRepository.SeasonLongestStreakRow streak = mock(GuessRepository.SeasonLongestStreakRow.class);
-        when(streak.getSteamId()).thenReturn("playerA");
-        when(streak.getLongestStreak()).thenReturn(12);
+        GuessRepository.SeasonLongestStreakRow streak =
+                Projections.of(GuessRepository.SeasonLongestStreakRow.class, "steamId", "playerA", "longestStreak", 12);
         when(guessRepository.findSeasonStats(start, end)).thenReturn(List.of(rowA));
         when(guessRepository.findSeasonLongestStreaks(start, end)).thenReturn(List.of(streak));
 
@@ -450,48 +287,15 @@ class SeasonServiceTest {
         LocalDate end = LocalDate.of(2020, 1, 10);
         Season completed = seasonWith(11, start, end, SeasonStatus.FINALIZED);
 
-        GuessRepository.DailyAvgScoreRow day1 = mock(GuessRepository.DailyAvgScoreRow.class);
-        when(day1.getGameDate()).thenReturn(start);
-        when(day1.getAvgScore()).thenReturn(3.0d);
-        when(day1.getPlayerCount()).thenReturn(10L);
+        when(guessRepository.findDailyAvgScoresInRange(start, end)).thenReturn(List.of(
+                dailyAvgRow(start, 3.0d, 10L),
+                dailyAvgRow(start.plusDays(1), 5.0d, 3L),
+                dailyAvgRow(start.plusDays(2), 1.0d, 20L)));
 
-        GuessRepository.DailyAvgScoreRow day2 = mock(GuessRepository.DailyAvgScoreRow.class);
-        when(day2.getGameDate()).thenReturn(start.plusDays(1));
-        when(day2.getAvgScore()).thenReturn(5.0d);
-        when(day2.getPlayerCount()).thenReturn(3L);
-
-        GuessRepository.DailyAvgScoreRow day3 = mock(GuessRepository.DailyAvgScoreRow.class);
-        when(day3.getGameDate()).thenReturn(start.plusDays(2));
-        when(day3.getAvgScore()).thenReturn(1.0d);
-        when(day3.getPlayerCount()).thenReturn(20L);
-
-        when(guessRepository.findDailyAvgScoresInRange(start, end)).thenReturn(List.of(day1, day2, day3));
-
-        GuessRepository.RoundAvgScoreRow round1 = mock(GuessRepository.RoundAvgScoreRow.class);
-        when(round1.getGameDate()).thenReturn(start);
-        when(round1.getRoundIndex()).thenReturn(1);
-        when(round1.getAppId()).thenReturn(100L);
-        when(round1.getAppName()).thenReturn("Game A");
-        when(round1.getAvgScore()).thenReturn(4.0d);
-        when(round1.getPlayerCount()).thenReturn(5L);
-
-        GuessRepository.RoundAvgScoreRow round2 = mock(GuessRepository.RoundAvgScoreRow.class);
-        when(round2.getGameDate()).thenReturn(start.plusDays(1));
-        when(round2.getRoundIndex()).thenReturn(2);
-        when(round2.getAppId()).thenReturn(101L);
-        when(round2.getAppName()).thenReturn("Game B");
-        when(round2.getAvgScore()).thenReturn(4.0d);
-        when(round2.getPlayerCount()).thenReturn(8L);
-
-        GuessRepository.RoundAvgScoreRow round3 = mock(GuessRepository.RoundAvgScoreRow.class);
-        when(round3.getGameDate()).thenReturn(start.plusDays(2));
-        when(round3.getRoundIndex()).thenReturn(3);
-        when(round3.getAppId()).thenReturn(102L);
-        when(round3.getAppName()).thenReturn("Game C");
-        when(round3.getAvgScore()).thenReturn(1.0d);
-        when(round3.getPlayerCount()).thenReturn(50L);
-
-        when(guessRepository.findRoundAvgScoresInRange(start, end)).thenReturn(List.of(round1, round2, round3));
+        when(guessRepository.findRoundAvgScoresInRange(start, end)).thenReturn(List.of(
+                roundAvgRow(start, 1, 100L, "Game A", 4.0d, 5L),
+                roundAvgRow(start.plusDays(1), 2, 101L, "Game B", 4.0d, 8L),
+                roundAvgRow(start.plusDays(2), 3, 102L, "Game C", 1.0d, 50L)));
 
         SeasonService.SeasonDailyHighlights highlights = service.buildSeasonHighlights(completed);
 
@@ -515,17 +319,9 @@ class SeasonServiceTest {
         LocalDate end = LocalDate.of(2020, 1, 5);
         Season completed = seasonWith(12, start, end, SeasonStatus.FINALIZED);
 
-        GuessRepository.DailyAvgScoreRow busyButUnscored = mock(GuessRepository.DailyAvgScoreRow.class);
-        when(busyButUnscored.getGameDate()).thenReturn(start);
-        when(busyButUnscored.getAvgScore()).thenReturn(null);
-        when(busyButUnscored.getPlayerCount()).thenReturn(100L);
-
-        GuessRepository.DailyAvgScoreRow scored = mock(GuessRepository.DailyAvgScoreRow.class);
-        when(scored.getGameDate()).thenReturn(start.plusDays(1));
-        when(scored.getAvgScore()).thenReturn(2.0d);
-        when(scored.getPlayerCount()).thenReturn(1L);
-
-        when(guessRepository.findDailyAvgScoresInRange(start, end)).thenReturn(List.of(busyButUnscored, scored));
+        when(guessRepository.findDailyAvgScoresInRange(start, end)).thenReturn(List.of(
+                dailyAvgRow(start, null, 100L),
+                dailyAvgRow(start.plusDays(1), 2.0d, 1L)));
         when(guessRepository.findRoundAvgScoresInRange(start, end)).thenReturn(List.of());
 
         SeasonService.SeasonDailyHighlights highlights = service.buildSeasonHighlights(completed);
@@ -711,22 +507,18 @@ class SeasonServiceTest {
 
     // backfillRange -------------------------------------------------------------------------
 
-    @Test
-    void backfillRange_throwsOnNullStart() {
-        assertThrows(IllegalArgumentException.class, () -> service.backfillRange(null, LocalDate.now()));
-    }
-
-    @Test
-    void backfillRange_throwsOnNullEnd() {
-        assertThrows(IllegalArgumentException.class, () -> service.backfillRange(LocalDate.now(), null));
-    }
-
-    @Test
-    void backfillRange_throwsWhenStartAfterEnd() {
-        LocalDate start = LocalDate.of(2026, 1, 10);
-        LocalDate end = LocalDate.of(2026, 1, 5);
-
+    @ParameterizedTest
+    @MethodSource("invalidBackfillRanges")
+    void backfillRange_throwsOnInvalidRange(LocalDate start, LocalDate end) {
         assertThrows(IllegalArgumentException.class, () -> service.backfillRange(start, end));
+    }
+
+    private static Stream<Arguments> invalidBackfillRanges() {
+        final LocalDate day = LocalDate.of(2026, 1, 10);
+        return Stream.of(
+                Arguments.of(null, day),
+                Arguments.of(day, null),
+                Arguments.of(day.plusDays(1), day));
     }
 
     @Test

@@ -16,7 +16,7 @@ describe('LeaderboardHeader copy', () => {
 
             const html = renderToStaticMarkup(<LeaderboardHeader/>);
 
-            expect(html).toContain(`<h2>${route.title}</h2>`);
+            expect(html).toContain(`<h2>${route.label}</h2>`);
             expect(html.replace(/&#x27;/g, "'")).toContain(route.subline);
         });
     }

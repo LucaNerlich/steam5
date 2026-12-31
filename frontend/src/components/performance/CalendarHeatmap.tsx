@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import PerfCard from "./PerfCard";
 
 type Round = { date?: string; points: number };
 
@@ -92,8 +93,7 @@ export default function CalendarHeatmap({rounds, todayUtc}: { rounds: Round[]; t
     const svgH = TOP + DAYS * (CELL + GAP) - GAP;
 
     return (
-        <div className="perf-card perf-card--full">
-            <div className="perf-card__title">Play activity (last year)</div>
+        <PerfCard title="Play activity (last year)" full>
             <p style={{color: "var(--color-muted)", fontSize: "0.8rem", margin: "0 0 0.25rem"}}>
                 Color intensity shows average points scored per round each day
             </p>
@@ -163,6 +163,6 @@ export default function CalendarHeatmap({rounds, todayUtc}: { rounds: Round[]; t
                 ))}
                 <span style={{color: "var(--color-muted)", fontSize: "0.75rem"}}>5</span>
             </div>
-        </div>
+        </PerfCard>
     );
 }

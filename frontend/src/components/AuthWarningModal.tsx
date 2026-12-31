@@ -1,7 +1,7 @@
 "use client";
 
-import React, {useEffect, useEffectEvent, useRef} from "react";
-import {isBackdropClick} from "@/lib/backdropClick";
+import React from "react";
+import {useModalDialog} from "@/lib/hooks/useModalDialog";
 import "@/styles/components/authWarningModal.css";
 
 type AuthWarningModalProps = {
@@ -21,31 +21,11 @@ export default function AuthWarningModal({
     onSkip,
     onIgnore
 }: Readonly<AuthWarningModalProps>): React.ReactElement | null {
-    const dialogRef = useRef<HTMLDialogElement | null>(null);
-    const contentRef = useRef<HTMLDivElement | null>(null);
-
-    // Clicks on ::backdrop target the <dialog> element itself; attached in the
-    // effect so the non-interactive <dialog> keeps no JSX interaction handler.
-    const onBackdropClick = useEffectEvent((event: MouseEvent) => {
-        if (isBackdropClick(event.target, dialogRef.current, contentRef.current)) {
-            onSkip("backdrop");
-        }
+    const {dialogRef, contentRef, handleCancel} = useModalDialog({
+        isOpen,
+        onBackdrop: () => onSkip("backdrop"),
+        onEscape: () => onSkip("escape"),
     });
-
-    useEffect(() => {
-        if (!isOpen) return;
-
-        const dialog = dialogRef.current;
-        if (!dialog) return;
-
-        dialog.showModal();
-        dialog.addEventListener("click", onBackdropClick);
-
-        return () => {
-            dialog.removeEventListener("click", onBackdropClick);
-            dialog.close();
-        };
-    }, [isOpen]);
 
     if (!isOpen) return null;
 
@@ -54,11 +34,7 @@ export default function AuthWarningModal({
             ref={dialogRef}
             className="auth-warning-modal__card"
             aria-labelledby="auth-warning-title"
-            onCancel={(event) => {
-                // Escape: keep the parent as the single source of truth for open state.
-                event.preventDefault();
-                onSkip("escape");
-            }}
+            onCancel={handleCancel}
         >
             <div ref={contentRef} className="auth-warning-modal__body">
             <h2 id="auth-warning-title">Log in to join the leaderboard</h2>

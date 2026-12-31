@@ -22,7 +22,6 @@
     .result-points__text {
         width: auto;
         text-align: right;
-        white-space: nowrap;
         font-size: 0.79rem;
         line-height: 1.2;
     }

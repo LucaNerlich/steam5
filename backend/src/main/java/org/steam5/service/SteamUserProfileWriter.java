@@ -34,8 +34,6 @@ public class SteamUserProfileWriter {
      * Applies the player node of a GetPlayerSummaries response, creating the user row when it
      * does not exist yet and enqueueing the avatar blurhash when the avatar changed.
      *
-     * @param steamId SteamID64 as it was requested
-     * @param player  the first entry of {@code response.players}
      */
     @Transactional
     public void apply(String steamId, JsonNode player) {
@@ -57,7 +55,7 @@ public class SteamUserProfileWriter {
         user.setPrimaryClanId(player.path("primaryclanid").asText(null));
         user.setTimeCreatedSec(player.path("timecreated").isNumber() ? player.path("timecreated").asLong() : null);
         user.setCountryCode(player.path("loccountrycode").asText(null));
-        // Fix #12 (dead code removed): createdAt is set by @PrePersist on the entity;
+        // createdAt is set by @PrePersist on the entity;
         // the null guard here was never reachable for new User() instances.
         userRepository.save(user);
 

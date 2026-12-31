@@ -120,9 +120,7 @@
     .review-round__button {
         width: 100%;
         min-width: 0;
-        border-radius: var(--border-radius);
         padding: 0.58rem 0.75rem;
-        text-align: center;
     }
 }
 

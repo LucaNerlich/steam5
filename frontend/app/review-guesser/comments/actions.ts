@@ -5,6 +5,13 @@ import {BACKEND_ORIGIN, BACKEND_TIMEOUT_MS, bearerAuthHeaders} from '@/lib/backe
 
 const MAX_BODY_LENGTH = 1000;
 
+const COMMENT_ERROR_MESSAGES: Record<string, string> = {
+    day_not_complete: 'Finish all rounds for this day before commenting.',
+    not_current_game_day: 'Comments are only open for today’s game.',
+    rate_limit_exceeded: 'Too many comments — try again in a minute.',
+    body_too_long: `Comments must be ${MAX_BODY_LENGTH} characters or fewer.`,
+};
+
 export type CommentActionState = {
     ok: boolean;
     error?: string;
@@ -30,8 +37,6 @@ function upstreamErrorCode(body: {error?: string; message?: string} | null | und
 /**
  * Submits a day comment using the server-side session.
  *
- * @param formData - Form data containing the game date and comment body
- * @returns The submission status, optional error message, and created comment ID on success
  */
 export async function postCommentAction(
     _prev: CommentActionState | undefined,
@@ -99,19 +104,10 @@ export async function postCommentAction(
         if (!res.ok) {
             const err = await res.json().catch(() => ({})) as {error?: string; message?: string};
             const code = upstreamErrorCode(err);
-            if (code === 'day_not_complete') {
-                return {ok: false, error: 'Finish all rounds for this day before commenting.'};
-            }
-            if (code === 'not_current_game_day') {
-                return {ok: false, error: 'Comments are only open for today’s game.'};
-            }
-            if (code === 'rate_limit_exceeded') {
-                return {ok: false, error: 'Too many comments — try again in a minute.'};
-            }
-            if (code === 'body_too_long') {
-                return {ok: false, error: `Comments must be ${MAX_BODY_LENGTH} characters or fewer.`};
-            }
-            return {ok: false, error: code || `Upstream error ${res.status}`};
+            return {
+                ok: false,
+                error: (code && COMMENT_ERROR_MESSAGES[code]) || code || `Upstream error ${res.status}`,
+            };
         }
 
         const json = await res.json() as {id?: number};

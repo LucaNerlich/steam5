@@ -2,6 +2,7 @@
 
 import React from "react";
 import {outcomeCounts} from "@/lib/rounds";
+import PerfCard from "./PerfCard";
 
 type Round = { selectedBucket: string; actualBucket: string };
 
@@ -41,8 +42,7 @@ export default function BiasBadge({rounds}: { rounds: Round[] }): React.ReactEle
     const lW = (lowPct / 100) * barW;
 
     return (
-        <div className="perf-card">
-            <div className="perf-card__title">Guess bias</div>
+        <PerfCard title="Guess bias">
             <div className="perf-badge">
                 <div>
                     <div className="perf-badge__main" style={{color}}>{message}</div>
@@ -75,6 +75,6 @@ export default function BiasBadge({rounds}: { rounds: Round[] }): React.ReactEle
                     </text>
                 </svg>
             )}
-        </div>
+        </PerfCard>
     );
 }

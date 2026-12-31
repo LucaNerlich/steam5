@@ -3,7 +3,7 @@
 import useSWR from 'swr';
 import {scoreForRound} from '@/lib/scoring';
 import '@/styles/components/archive-summary.css';
-import {BACKEND_ORIGIN} from '@/lib/backend';
+import {BACKEND_ORIGIN, fetchOptionalJson} from '@/lib/backend';
 
 interface AlwaysPickScore {
     bucketIndex: number;
@@ -34,17 +34,6 @@ interface ArchiveSummaryProps {
     pickAppIds?: number[];
 }
 
-const jsonFetcher = (url: string) => fetch(url, {headers: {'accept': 'application/json'}}).then(r => {
-    if (!r.ok) return null;
-    return r.json();
-});
-
-const myGuessFetcher = (url: string) => fetch(url).then(r => {
-    if (r.status === 401) return {_unauthorized: true};
-    if (!r.ok) return null;
-    return r.json();
-});
-
 export default function ArchiveSummary({date, bucketLabels, bucketTitles, pickAppIds}: ArchiveSummaryProps) {
     const baselineUrl = date
         ? `${BACKEND_ORIGIN}/api/review-game/history/always-pick?from=${encodeURIComponent(date)}&to=${encodeURIComponent(date)}`
@@ -54,15 +43,18 @@ export default function ArchiveSummary({date, bucketLabels, bucketTitles, pickAp
         : `/api/review-game/my/history`;
 
     const {data: baseline, isLoading: baselineLoading} = useSWR<HistoricalAlwaysPickResponse | null>(
-        baselineUrl, jsonFetcher, {revalidateOnFocus: false}
+        baselineUrl,
+        (url) => fetchOptionalJson<HistoricalAlwaysPickResponse>(url),
+        {revalidateOnFocus: false}
     );
-    const {data: myData, isLoading: myLoading} = useSWR(
-        myUrl, myGuessFetcher, {revalidateOnFocus: false}
+    const {data: myData, isLoading: myLoading} = useSWR<MyGuessDto[] | null>(
+        myUrl,
+        (url) => fetchOptionalJson<MyGuessDto[]>(url),
+        {revalidateOnFocus: false}
     );
 
-    const isSignedIn = myData && !myData._unauthorized && Array.isArray(myData);
-    const myGuesses: MyGuessDto[] | null = isSignedIn
-        ? (myData as MyGuessDto[]).filter(g => !pickAppIds || pickAppIds.includes(g.appId))
+    const myGuesses: MyGuessDto[] | null = Array.isArray(myData)
+        ? myData.filter(g => !pickAppIds || pickAppIds.includes(g.appId))
         : null;
     const loading = baselineLoading || myLoading;
 
@@ -76,7 +68,7 @@ export default function ArchiveSummary({date, bucketLabels, bucketTitles, pickAp
     }
 
     // Compute user's total if signed in
-    const hasUserData = isSignedIn && myGuesses && myGuesses.length > 0;
+    const hasUserData = myGuesses !== null && myGuesses.length > 0;
     let userTotal = 0;
     if (hasUserData) {
         userTotal = myGuesses.reduce((sum, guess) => {

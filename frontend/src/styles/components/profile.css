@@ -44,7 +44,8 @@
     border-bottom: 1px solid var(--color-border);
 }
 
-.profile__award-row:last-child {
+.profile__award-row:last-child,
+.profile__spotlight-row:last-child {
     border-bottom: none;
 }
 
@@ -84,13 +85,15 @@
     gap: 0.1rem;
 }
 
-.profile__award-category {
+.profile__award-category,
+.profile__spotlight-headline {
     margin: 0;
     font-weight: 600;
     line-height: 1.2;
 }
 
-.profile__award-metric {
+.profile__award-metric,
+.profile__spotlight-detail {
     margin: 0;
     color: var(--color-muted);
     font-size: 0.85rem;
@@ -108,10 +111,6 @@
     gap: 0.75rem;
     padding: 0.45rem 0.25rem;
     border-bottom: 1px solid var(--color-border);
-}
-
-.profile__spotlight-row:last-child {
-    border-bottom: none;
 }
 
 .profile__spotlight-badge {
@@ -133,20 +132,8 @@
     min-width: 0;
 }
 
-.profile__spotlight-headline {
-    margin: 0;
-    font-weight: 600;
-    line-height: 1.2;
-}
-
 .profile__spotlight-date {
     font-weight: 400;
-    color: var(--color-muted);
-    font-size: 0.85rem;
-}
-
-.profile__spotlight-detail {
-    margin: 0;
     color: var(--color-muted);
     font-size: 0.85rem;
 }
@@ -182,7 +169,8 @@
     margin-bottom: 0.4rem;
 }
 
-.perf-line {
+.perf-line,
+.perf-spark {
     width: 100%;
     height: auto;
     display: block;
@@ -207,7 +195,6 @@
 .perf-legend__item { display: inline-flex; align-items: center; gap: 0.4rem; }
 .perf-legend__item .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
-.perf-spark { width: 100%; height: auto; display: block; }
 .perf-spark text { font-size: 10px; }
 
 /* Full-width card spans both grid columns */
@@ -259,7 +246,8 @@
     gap: 0.25rem;
 }
 
-.bucket-callout__label {
+.bucket-callout__label,
+.stats-grid dt {
     font-size: 0.8rem;
     color: var(--color-muted);
 }
@@ -374,12 +362,6 @@
     min-width: 640px;
 }
 
-.profile__table .profile__game a {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: block;
-}
-
 .profile__table th, .profile__table td {
     border-bottom: 1px solid var(--color-border);
     padding: 0.5rem 0.6rem;
@@ -395,10 +377,7 @@
 }
 
 .profile__table th:nth-child(2),
-.profile__table td:nth-child(2) {
-    width: 9rem;
-}
-
+.profile__table td:nth-child(2),
 .profile__table th:nth-child(3),
 .profile__table td:nth-child(3) {
     width: 9rem;
@@ -423,51 +402,6 @@
 
 .profile__table .num {
     text-align: right;
-}
-
-/* Mobile card list (CSS-only show/hide) */
-.profile__mobile-list {
-    display: block;
-}
-
-.profile__mobile-card {
-    border: 1px solid var(--color-border);
-    border-radius: var(--border-radius);
-    padding: 0.6rem 0.7rem;
-    background: var(--color-surface);
-    margin: 0 0 0.6rem 0;
-}
-
-.profile__mobile-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.75rem;
-}
-
-.profile__mobile-row + .profile__mobile-row {
-    margin-top: 0.25rem;
-}
-
-.profile__mobile-row .label {
-    color: var(--color-muted);
-    white-space: nowrap;
-}
-
-.profile__mobile-row .value {
-    text-align: right;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-}
-
-.profile__mobile-row .value.strong {
-    font-weight: 700;
-}
-
-.profile__mobile-row.is-correct {
-    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-    border-radius: var(--border-radius);
-    padding: 0.25rem 0.35rem;
 }
 
 
@@ -541,11 +475,6 @@
     gap: 0.5rem;
 }
 
-.stats-grid dt {
-    font-size: 0.8rem;
-    color: var(--color-muted);
-}
-
 .stats-grid dd {
     font-weight: 700;
     margin: 0;
@@ -565,7 +494,6 @@
     width: 100%;
     touch-action: pan-x;
     overscroll-behavior-x: contain;
-    display: none;
 }
 
 @media (max-width: 720px) {
@@ -573,11 +501,7 @@
         align-items: flex-start;
     }
 
-    .profile__avatar-wrap {
-        width: 48px;
-        height: 48px;
-    }
-
+    .profile__avatar-wrap,
     .profile__avatar {
         width: 48px;
         height: 48px;
@@ -604,15 +528,71 @@
     }
 }
 
-/* On very small screens, hide less-critical columns to reduce scroll */
-@media (min-width: 769px) {
-    /* Desktop/tablet: show table, hide card list */
+/* Stack each round row as a card on mobile while keeping one table in the markup. */
+@media (max-width: 768px) {
     .profile__table-wrap {
-        display: block;
+        overflow-x: visible;
+        touch-action: auto;
     }
 
-    .profile__mobile-list {
+    .profile__table {
+        min-width: 0;
+        table-layout: auto;
+    }
+
+    .profile__table thead {
         display: none;
+    }
+
+    .profile__table,
+    .profile__table tbody,
+    .profile__table tr {
+        display: block;
+        width: 100%;
+    }
+
+    .profile__table tr {
+        border: 1px solid var(--color-border);
+        border-radius: var(--border-radius);
+        padding: 0.6rem 0.7rem;
+        background: var(--color-surface);
+        margin: 0 0 0.6rem 0;
+    }
+
+    .profile__table td,
+    .profile__table td:nth-child(n) {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        width: auto;
+        border: 0;
+        padding: 0;
+        text-align: right;
+        min-width: 0;
+    }
+
+    .profile__table td + td {
+        margin-top: 0.25rem;
+    }
+
+    .profile__table td::before {
+        content: attr(data-label);
+        color: var(--color-muted);
+        white-space: nowrap;
+    }
+
+    .profile__table td.is-correct {
+        background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+        border-radius: var(--border-radius);
+        padding: 0.25rem 0.35rem;
+    }
+
+    .profile__table .num {
+        text-align: right;
+    }
+
+    .profile__game a {
+        min-width: 0;
     }
 }
 

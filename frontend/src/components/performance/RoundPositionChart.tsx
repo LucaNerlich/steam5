@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import ChartGrid from "./ChartGrid";
+import PerfCard from "./PerfCard";
 
 type Round = { roundIndex: number; points: number };
 
@@ -32,19 +34,12 @@ export default function RoundPositionChart({rounds}: { rounds: Round[] }): React
     const yScale = (v: number) => PAD.top + plotH - (v / 5) * plotH;
 
     return (
-        <div className="perf-card">
-            <div className="perf-card__title">Avg points by round position</div>
+        <PerfCard title="Avg points by round position">
             <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="perf-line" role="img" aria-label={`Average points by round position: ${bars.map(b => `round ${b.pos} ${b.avg.toFixed(2)}`).join(", ")}`}>
                 {/* Y grid & labels */}
-                {[0, 1, 2, 3, 4, 5].map(v => (
-                    <g key={v}>
-                        <line x1={PAD.left} x2={WIDTH - PAD.right} y1={yScale(v)} y2={yScale(v)}
-                              stroke="var(--color-border)" strokeOpacity="0.5" strokeWidth="1"/>
-                        {v % 5 === 0 && (
-                            <text x={PAD.left - 4} y={yScale(v) + 4} fontSize="10" fill="var(--color-muted)" textAnchor="end">{v}</text>
-                        )}
-                    </g>
-                ))}
+                <ChartGrid values={[0, 1, 2, 3, 4, 5]} x1={PAD.left} x2={WIDTH - PAD.right} y={yScale}
+                           labelX={PAD.left - 4} labelYOffset={4} fontSize={10}
+                           label={v => (v % 5 === 0 ? String(v) : null)} />
                 {/* Bars */}
                 {bars.map(({pos, avg}, i) => {
                     const cx = PAD.left + i * step + step / 2;
@@ -66,6 +61,6 @@ export default function RoundPositionChart({rounds}: { rounds: Round[] }): React
                     <text x={WIDTH / 2} y={HEIGHT / 2} fontSize="12" fill="var(--color-muted)" textAnchor="middle">No data</text>
                 )}
             </svg>
-        </div>
+        </PerfCard>
     );
 }

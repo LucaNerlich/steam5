@@ -5,7 +5,6 @@ import Link from "next/link";
 import Form from "next/form";
 import {useFormStatus} from "react-dom";
 import useSWR from "swr";
-import {focusWithinElement} from "@/lib/focusGuards";
 import {ArchiveIcon, GameControllerIcon, PaperPlaneRightIcon} from "@phosphor-icons/react/ssr";
 import {useAuth} from "@/contexts/AuthContext";
 import {startSteamLogin} from "@/lib/steamLogin";
@@ -26,8 +25,9 @@ import {
 } from "@/lib/comments";
 import {formatRelativeTime} from "@/lib/format";
 import {useDebouncedValue} from "@/lib/hooks/useDebouncedValue";
+import {useDismissOnOutsideClick} from "@/lib/hooks/useDismissOnOutsideClick";
 import {nextOpenPickerId} from "@/lib/reactionPicker";
-import type {RoundResult, StoredDay} from "@/lib/storage";
+import type {RoundResult} from "@/lib/storage";
 import {Routes} from "../../app/routes";
 import {
     postCommentAction,
@@ -51,13 +51,9 @@ const MENTION_RE = /\[(@[^\]]+)]\(mention:([^)]+)\)/g;
 /** SteamID64s are numeric; reject anything else (e.g. `../`) before it reaches an href. */
 const STEAM_ID_RE = /^\d{1,20}$/;
 
-function sanitizeGameLinkLabel(name: string): string {
-    return name.replace(/[\[\]]/g, "").trim() || "Steam game";
-}
-
-/** Strips markdown-breaking characters from a persona name used as a mention label. */
-function sanitizeMentionLabel(name: string): string {
-    return name.replace(/[\[\]]/g, "").trim() || "Player";
+/** Strips markdown-breaking characters from a game or mention label. */
+function sanitizeLabel(name: string, fallback: string): string {
+    return name.replace(/[\[\]]/g, "").trim() || fallback;
 }
 
 type BodyMatch = {
@@ -69,15 +65,13 @@ type BodyMatch = {
 /**
  * Renders comment text with valid Steam game references and user mentions as links.
  *
- * @param body - The comment text to render
- * @returns The rendered comment text
  */
 export function CommentBodyText({body}: {body: string}): React.ReactElement {
     const matches: BodyMatch[] = [];
 
     for (const match of body.matchAll(GAME_LINK_RE)) {
         const index = match.index ?? 0;
-        const label = match[1] ? sanitizeGameLinkLabel(match[1]) : match[0];
+        const label = match[1] ? sanitizeLabel(match[1], "Steam game") : match[0];
         const url = match[2] ?? match[0];
         matches.push({
             index,
@@ -101,7 +95,7 @@ export function CommentBodyText({body}: {body: string}): React.ReactElement {
         const steamId = match[2];
         if (!STEAM_ID_RE.test(steamId)) continue; // malformed token; leave the raw text unlinked
         const index = match.index ?? 0;
-        const label = sanitizeMentionLabel(match[1]);
+        const label = sanitizeLabel(match[1], "Player");
         matches.push({
             index,
             length: match[0].length,
@@ -134,7 +128,6 @@ export function CommentBodyText({body}: {body: string}): React.ReactElement {
 /**
  * Links the comment author's avatar to their profile.
  *
- * @param props - The author's Steam ID, display name, and optional avatar URL.
  */
 function CommentAvatar(props: {
     steamId: string;
@@ -154,8 +147,6 @@ function CommentAvatar(props: {
 /**
  * Renders a comment submission button that indicates when submission is in progress.
  *
- * @param disabled - When true, the button cannot be clicked (e.g. empty body).
- * @returns The comment submission button.
  */
 function CommentSubmitButton({disabled}: {disabled: boolean}): React.ReactElement {
     const {pending} = useFormStatus();
@@ -176,6 +167,17 @@ function needsSpaceAfter(after: string): boolean {
     return after.length > 0 && !/^[\s,.;:!?)\]]/.test(after);
 }
 
+function applyTextareaInsertion(
+    textarea: HTMLTextAreaElement,
+    inserted: {value: string; caret: number} | null,
+): number | null {
+    if (inserted === null) return null;
+    textarea.value = inserted.value;
+    textarea.focus();
+    textarea.setSelectionRange(inserted.caret, inserted.caret);
+    return inserted.value.length;
+}
+
 /**
  * Inserts a Steam store reference for a day's game at the textarea caret.
  */
@@ -184,7 +186,7 @@ export function insertGameReference(
     game: CommentGameRef,
     maxLength: number,
 ): number | null {
-    const label = sanitizeGameLinkLabel(game.name);
+    const label = sanitizeLabel(game.name, "Steam game");
     const snippet = `[${label}](${steamStoreUrl(game.appId)})`;
     const start = textarea.selectionStart ?? textarea.value.length;
     const end = textarea.selectionEnd ?? start;
@@ -194,12 +196,10 @@ export function insertGameReference(
     const padAfter = needsSpaceAfter(after) ? " " : "";
     const insertion = `${padBefore}${snippet}${padAfter}`;
     const next = before + insertion + after;
-    if (next.length > maxLength) return null;
-    textarea.value = next;
-    const caret = (before + insertion).length;
-    textarea.focus();
-    textarea.setSelectionRange(caret, caret);
-    return next.length;
+    return applyTextareaInsertion(
+        textarea,
+        next.length > maxLength ? null : {value: next, caret: (before + insertion).length},
+    );
 }
 
 /**
@@ -268,15 +268,13 @@ export function insertMentionReference(
     candidate: MentionCandidate,
     maxLength: number,
 ): number | null {
-    const label = sanitizeMentionLabel(candidate.personaName);
+    const label = sanitizeLabel(candidate.personaName, "Player");
     const snippet = `[@${label}](mention:${candidate.steamId})`;
     const caret = textarea.selectionStart ?? textarea.value.length;
-    const inserted = insertMentionIntoBody(textarea.value, caret, snippet, maxLength);
-    if (inserted === null) return null;
-    textarea.value = inserted.value;
-    textarea.focus();
-    textarea.setSelectionRange(inserted.caret, inserted.caret);
-    return inserted.value.length;
+    return applyTextareaInsertion(
+        textarea,
+        insertMentionIntoBody(textarea.value, caret, snippet, maxLength),
+    );
 }
 
 /**
@@ -293,36 +291,12 @@ export function GameLinkPicker(props: {
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const pickerId = useId();
 
-    useEffect(() => {
-        if (!open) return;
-
-        const onPointerDown = (event: MouseEvent | TouchEvent) => {
-            const target = event.target as Node | null;
-            if (rootRef.current && target && !rootRef.current.contains(target)) {
-                setOpen(false);
-            }
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-                setOpen(false);
-                // The options unmount with the menu; keep the keyboard position on the
-                // trigger. Guarded so Escape pressed anywhere else (e.g. the composer
-                // textarea while Tab-ing through) can't yank focus into the picker.
-                if (focusWithinElement(rootRef.current, document.activeElement)) {
-                    triggerRef.current?.focus();
-                }
-            }
-        };
-
-        document.addEventListener("mousedown", onPointerDown);
-        document.addEventListener("touchstart", onPointerDown, {passive: true});
-        document.addEventListener("keydown", onKeyDown);
-        return () => {
-            document.removeEventListener("mousedown", onPointerDown);
-            document.removeEventListener("touchstart", onPointerDown);
-            document.removeEventListener("keydown", onKeyDown);
-        };
-    }, [open]);
+    useDismissOnOutsideClick({
+        active: open,
+        onDismiss: () => setOpen(false),
+        rootRef,
+        returnFocusRef: triggerRef,
+    });
 
     return (
         <div className="comment-composer__game-picker" ref={rootRef}>
@@ -387,34 +361,11 @@ export function MentionMenu(props: {
     const {id, candidates, onPick, onClose, focusOnClose} = props;
     const rootRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        const onPointerDown = (event: MouseEvent | TouchEvent) => {
-            const target = event.target as Node | null;
-            if (rootRef.current && target && !rootRef.current.contains(target)) {
-                onClose();
-            }
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-                onClose();
-                // The suggestions unmount with the menu; put the caret back in the composer
-                // instead of dropping focus to <body> — but only when focus was inside the
-                // menu, so Escape elsewhere cannot yank it away from the control in use.
-                if (focusWithinElement(rootRef.current, document.activeElement)) {
-                    focusOnClose?.current?.focus();
-                }
-            }
-        };
-
-        document.addEventListener("mousedown", onPointerDown);
-        document.addEventListener("touchstart", onPointerDown, {passive: true});
-        document.addEventListener("keydown", onKeyDown);
-        return () => {
-            document.removeEventListener("mousedown", onPointerDown);
-            document.removeEventListener("touchstart", onPointerDown);
-            document.removeEventListener("keydown", onKeyDown);
-        };
-    }, [onClose]);
+    useDismissOnOutsideClick({
+        onDismiss: onClose,
+        rootRef,
+        returnFocusRef: focusOnClose,
+    });
 
     return (
         <div
@@ -500,7 +451,6 @@ function composerReducer(state: ComposerState, action: ComposerAction): Composer
 /**
  * Renders a form for submitting a comment associated with a game date.
  *
- * @param props - The game date and callbacks for successful or unauthorized submissions.
  */
 function CommentComposer(props: {
     gameDate: string;
@@ -667,13 +617,7 @@ function CommentComposer(props: {
 /**
  * Displays comments and comment interactions for a game date.
  *
- * @param props - Component properties.
- * @param props.gameDate - The game date whose comments are displayed.
- * @param props.games - Today's picks for quick Steam-link chips in the composer.
- * @param props.readOnly - When true, shows the comment list only (no composer or react).
- * @param props.totalRounds - Total rounds for this day; with `latestRound`/`latest`/`results`,
- * used to hide comments from signed-in players until they finish the day (readOnly is exempt).
- * @returns The comments section, or `null` when no game date is provided, or when a signed-in
+ * from signed-in players until they finish the day (readOnly is exempt).
  * player has not yet completed all rounds for this day.
  */
 export default function DayComments(props: {
@@ -681,11 +625,9 @@ export default function DayComments(props: {
     games?: CommentGameRef[];
     readOnly?: boolean;
     totalRounds?: number;
-    latestRound?: number;
-    latest?: RoundResult;
     results?: Record<number, RoundResult>;
 }): React.ReactElement | null {
-    const {gameDate, games, readOnly = false, totalRounds, latestRound, latest, results} = props;
+    const {gameDate, games, readOnly = false, totalRounds, results} = props;
     const {isSignedIn, steamId, refreshAuth} = useAuth();
     const canModerate = isSignedIn === true && steamId === COMMENT_MODERATOR_STEAM_ID;
     const [archivingId, setArchivingId] = useState<number | null>(null);
@@ -748,7 +690,7 @@ export default function DayComments(props: {
     // round for this day. Only the pick-validated map counts: falling back to raw
     // localStorage would let results for a regenerated day's old picks unlock it.
     // Readonly (archive) views and anonymous visitors are exempt from this gate.
-    if (!readOnly && isSignedIn === true && totalRounds !== undefined && latestRound !== undefined && latest) {
+    if (!readOnly && isSignedIn === true && totalRounds !== undefined) {
         if (!isDayComplete(results, totalRounds)) return null;
     }
 

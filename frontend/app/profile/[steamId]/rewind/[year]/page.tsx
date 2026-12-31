@@ -7,9 +7,10 @@ import "@/styles/components/yearRewind.css";
 import YearRewindShareButton from "@/components/YearRewindShareButton";
 import {formatDate, ordinal, placementTier} from "@/lib/format";
 import {formatAwardMetric} from "@/lib/seasons";
-import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS} from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
 import {Routes} from "../../../../routes";
-import {INSIGHT_EMOJI, type InsightType} from "@/lib/insights";
+import {INSIGHT_EMOJI} from "@/lib/insights";
+import {pageMetadata} from "@/lib/seo";
 import {archiveHref} from "@/lib/format";
 import {
     biasCopy,
@@ -27,13 +28,13 @@ export const dynamic = "force-dynamic";
 type PageParams = { steamId: string; year: string };
 
 async function fetchRewind(steamId: string, year: number): Promise<YearRewindResponse | null> {
-    const res = await fetch(
-        `${backend}/api/profile/${encodeURIComponent(steamId)}/rewind/${year}`,
-        {signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS), cache: "no-store"},
+    const {data, status} = await fetchBackendJson<YearRewindResponse>(
+        `/api/profile/${encodeURIComponent(steamId)}/rewind/${year}`,
+        {noStore: true, throwOnFailure: true},
     );
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Failed to load year rewind: ${res.status}`);
-    return await res.json() as YearRewindResponse;
+    if (status === 404) return null;
+    if (!data) throw new Error(`Failed to load year rewind: ${status}`);
+    return data;
 }
 
 export default async function YearRewindPage({params}: { params: Promise<PageParams> }) {
@@ -163,31 +164,7 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             {dayListCount(data.stats.perfectDayList) === 0 ? (
                                 <p>No perfect days in this window.</p>
                             ) : (
-                                <div className="year-rewind__table-wrap">
-                                    <table className="year-rewind__table">
-                                        <thead>
-                                        <tr>
-                                            <th scope="col">Date</th>
-                                            <th scope="col" className="num">Points</th>
-                                        </tr>
-                                        </thead>
-                                        <tbody>
-                                        {data.stats.perfectDayList!.map(day => {
-                                            const href = archiveHref(day.date);
-                                            return (
-                                                <tr key={day.date}>
-                                                    <td>
-                                                        {href ? (
-                                                            <Link href={href} prefetch={false}>{formatDate(day.date)}</Link>
-                                                        ) : formatDate(day.date)}
-                                                    </td>
-                                                    <td className="num">{day.points}</td>
-                                                </tr>
-                                            );
-                                        })}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                <DayTable days={data.stats.perfectDayList!} />
                             )}
                         </section>
 
@@ -200,31 +177,7 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                             {dayListCount(data.stats.flopDayList) === 0 ? (
                                 <p>No flop days in this window.</p>
                             ) : (
-                                <div className="year-rewind__table-wrap">
-                                    <table className="year-rewind__table">
-                                        <thead>
-                                        <tr>
-                                            <th scope="col">Date</th>
-                                            <th scope="col" className="num">Points</th>
-                                        </tr>
-                                        </thead>
-                                        <tbody>
-                                        {data.stats.flopDayList!.map(day => {
-                                            const href = archiveHref(day.date);
-                                            return (
-                                                <tr key={day.date}>
-                                                    <td>
-                                                        {href ? (
-                                                            <Link href={href} prefetch={false}>{formatDate(day.date)}</Link>
-                                                        ) : formatDate(day.date)}
-                                                    </td>
-                                                    <td className="num">{day.points}</td>
-                                                </tr>
-                                            );
-                                        })}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                <DayTable days={data.stats.flopDayList!} />
                             )}
                         </section>
 
@@ -256,7 +209,7 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
                                     {data.spotlights!.map(s => (
                                         <li key={s.gameDate}>
                                             <span aria-hidden="true">
-                                                {INSIGHT_EMOJI[s.insightType as InsightType] ?? "⭐"}
+                                                {INSIGHT_EMOJI[s.insightType] ?? "⭐"}
                                             </span>{" "}
                                             <strong>{s.headline}</strong>
                                             {" · "}{formatDate(s.gameDate)}
@@ -311,6 +264,36 @@ export default async function YearRewindPage({params}: { params: Promise<PagePar
     );
 }
 
+function DayTable({days}: {days: Array<{date: string; points: number}>}) {
+    return (
+        <div className="year-rewind__table-wrap">
+            <table className="year-rewind__table">
+                <thead>
+                <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col" className="num">Points</th>
+                </tr>
+                </thead>
+                <tbody>
+                {days.map(day => {
+                    const href = archiveHref(day.date);
+                    return (
+                        <tr key={day.date}>
+                            <td>
+                                {href ? (
+                                    <Link href={href} prefetch={false}>{formatDate(day.date)}</Link>
+                                ) : formatDate(day.date)}
+                            </td>
+                            <td className="num">{day.points}</td>
+                        </tr>
+                    );
+                })}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
 export async function generateMetadata({params}: { params: Promise<PageParams> }): Promise<Metadata> {
     const {steamId, year: yearRaw} = await params;
     const year = Number.parseInt(yearRaw, 10);
@@ -325,11 +308,10 @@ export async function generateMetadata({params}: { params: Promise<PageParams> }
     const description = `A year summary of Review Guesser play for ${name} on Steam5.`;
     const path = Routes.profileRewind(steamId, yearRaw);
     const ogImage = `/og?variant=profile&steamId=${encodeURIComponent(steamId)}`;
-    return {
+    return pageMetadata({
         title,
         description,
-        alternates: {canonical: path},
-        openGraph: {title, description, url: path, images: [ogImage]},
-        twitter: {card: "summary_large_image", title, description, images: [ogImage]},
-    };
+        path,
+        images: [ogImage],
+    });
 }

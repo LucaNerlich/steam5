@@ -2,6 +2,9 @@ package org.steam5.web;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.http.ResponseEntity;
 import org.steam5.domain.CommentModerator;
 import org.steam5.domain.GameDate;
@@ -12,6 +15,7 @@ import org.steam5.service.CommentService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,107 +37,59 @@ class CommentControllerTest {
         when(commentRateLimiter.tryAcquireReaction(any())).thenReturn(true);
     }
 
-    @Test
-    void listComments_usesLiveCacheControlForTodayAnonymous() {
-        LocalDate today = GameDate.todayUtc();
-        when(commentService.listComments(today, null)).thenReturn(List.of());
-
-        ResponseEntity<?> response = controller.listComments(today.toString(), null);
-
-        assertEquals(200, response.getStatusCode().value());
-        assertEquals("private, max-age=30, must-revalidate",
-                response.getHeaders().getFirst("Cache-Control"));
-        verify(commentService).listComments(today, null);
+    private static void assertRejected(ResponseEntity<?> response, int status, String error) {
+        assertEquals(status, response.getStatusCode().value());
+        assertEquals(error, ((Map<?, ?>) response.getBody()).get("error"));
     }
 
-    @Test
-    void listComments_usesHistoricalCacheControlForPastDatesAnonymous() {
-        LocalDate past = GameDate.todayUtc().minusDays(3);
-        when(commentService.listComments(past, null)).thenReturn(List.of());
+    @ParameterizedTest
+    @MethodSource("commentListCacheControlCases")
+    void listComments_usesExpectedCacheControl(int dayOffset, String viewer, String expectedCache) {
+        LocalDate day = GameDate.todayUtc().plusDays(dayOffset);
+        when(commentService.listComments(day, viewer)).thenReturn(List.of());
 
-        ResponseEntity<?> response = controller.listComments(past.toString(), null);
+        ResponseEntity<?> response = controller.listComments(day.toString(), viewer);
 
         assertEquals(200, response.getStatusCode().value());
-        assertEquals("private, max-age=300, must-revalidate",
-                response.getHeaders().getFirst("Cache-Control"));
-        verify(commentService).listComments(past, null);
+        assertEquals(expectedCache, response.getHeaders().getFirst("Cache-Control"));
+        verify(commentService).listComments(day, viewer);
     }
 
-    @Test
-    void listComments_usesNoStoreWhenAuthenticated() {
-        LocalDate past = GameDate.todayUtc().minusDays(3);
-        when(commentService.listComments(past, "viewer")).thenReturn(List.of());
-
-        ResponseEntity<?> response = controller.listComments(past.toString(), "viewer");
-
-        assertEquals(200, response.getStatusCode().value());
-        assertEquals("private, no-store", response.getHeaders().getFirst("Cache-Control"));
-        verify(commentService).listComments(past, "viewer");
+    private static Stream<Arguments> commentListCacheControlCases() {
+        return Stream.of(
+                Arguments.of(0, null, "private, max-age=30, must-revalidate"),
+                Arguments.of(-3, null, "private, max-age=300, must-revalidate"),
+                Arguments.of(-3, "viewer", "private, no-store"));
     }
 
     @Test
     void listComments_rejectsMalformedDate() {
         ResponseEntity<?> response = controller.listComments("not-a-date", null);
 
-        assertEquals(400, response.getStatusCode().value());
-        assertEquals("invalid_date", ((Map<?, ?>) response.getBody()).get("error"));
+        assertRejected(response, 400, "invalid_date");
         verify(commentService, never()).listComments(any(), any());
     }
 
-    @Test
-    void createComment_rejectsMalformedDateWithoutConsumingRateLimit() {
+    @ParameterizedTest
+    @MethodSource("invalidCreateCommentRequests")
+    void createComment_rejectsInvalidRequestWithoutConsumingRateLimit(
+            String date, String steamId, String body, int status, String error) {
         ResponseEntity<?> response = controller.createComment(
-                "not-a-date", "u1", new CommentController.CreateCommentRequest("hi"));
+                date, steamId, new CommentController.CreateCommentRequest(body));
 
-        assertEquals(400, response.getStatusCode().value());
-        assertEquals("invalid_date", ((Map<?, ?>) response.getBody()).get("error"));
+        assertRejected(response, status, error);
         verify(commentRateLimiter, never()).tryAcquireComment(any());
         verify(commentService, never()).createComment(any(), any(), any());
     }
 
-    @Test
-    void createComment_rejectsPastGameDayWithoutConsumingRateLimit() {
-        String past = GameDate.todayUtc().minusDays(1).toString();
-
-        ResponseEntity<?> response = controller.createComment(
-                past, "u1", new CommentController.CreateCommentRequest("hi"));
-
-        assertEquals(400, response.getStatusCode().value());
-        assertEquals("not_current_game_day", ((Map<?, ?>) response.getBody()).get("error"));
-        verify(commentRateLimiter, never()).tryAcquireComment(any());
-        verify(commentService, never()).createComment(any(), any(), any());
-    }
-
-    @Test
-    void createComment_returns401WhenUnauthenticated() {
-        ResponseEntity<?> response = controller.createComment(
-                GameDate.todayUtc().toString(), null, new CommentController.CreateCommentRequest("hi"));
-
-        assertEquals(401, response.getStatusCode().value());
-        assertEquals("unauthenticated", ((Map<?, ?>) response.getBody()).get("error"));
-        verify(commentService, never()).createComment(any(), any(), any());
-    }
-
-    @Test
-    void createComment_rejectsBlankBody() {
-        ResponseEntity<?> response = controller.createComment(
-                GameDate.todayUtc().toString(), "u1", new CommentController.CreateCommentRequest("   "));
-
-        assertEquals(400, response.getStatusCode().value());
-        assertEquals("invalid_body", ((Map<?, ?>) response.getBody()).get("error"));
-        verify(commentService, never()).createComment(any(), any(), any());
-    }
-
-    @Test
-    void createComment_rejectsBodyOverMaxLength() {
-        String tooLong = "x".repeat(1001);
-
-        ResponseEntity<?> response = controller.createComment(
-                GameDate.todayUtc().toString(), "u1", new CommentController.CreateCommentRequest(tooLong));
-
-        assertEquals(400, response.getStatusCode().value());
-        assertEquals("body_too_long", ((Map<?, ?>) response.getBody()).get("error"));
-        verify(commentService, never()).createComment(any(), any(), any());
+    private static Stream<Arguments> invalidCreateCommentRequests() {
+        String today = GameDate.todayUtc().toString();
+        return Stream.of(
+                Arguments.of("not-a-date", "u1", "hi", 400, "invalid_date"),
+                Arguments.of(GameDate.todayUtc().minusDays(1).toString(), "u1", "hi", 400, "not_current_game_day"),
+                Arguments.of(today, null, "hi", 401, "unauthenticated"),
+                Arguments.of(today, "u1", "   ", 400, "invalid_body"),
+                Arguments.of(today, "u1", "x".repeat(1001), 400, "body_too_long"));
     }
 
     @Test
@@ -144,8 +100,7 @@ class CommentControllerTest {
         ResponseEntity<?> response = controller.createComment(
                 today.toString(), "u1", new CommentController.CreateCommentRequest("hi"));
 
-        assertEquals(429, response.getStatusCode().value());
-        assertEquals("rate_limit_exceeded", ((Map<?, ?>) response.getBody()).get("error"));
+        assertRejected(response, 429, "rate_limit_exceeded");
         verify(commentService, never()).createComment(any(), any(), any());
     }
 
@@ -168,24 +123,22 @@ class CommentControllerTest {
         verify(commentService).createComment(eq("u1"), eq(today), eq("hi"));
     }
 
-    @Test
-    void toggleReaction_returns401WhenUnauthenticated() {
+    @ParameterizedTest
+    @MethodSource("invalidReactionRequests")
+    void toggleReaction_rejectsInvalidRequestWithoutConsumingRateLimit(
+            String steamId, String reactionType, int status, String error) {
         ResponseEntity<?> response = controller.toggleReaction(
-                7L, null, new CommentController.ReactionRequest("THUMBS_UP"));
+                7L, steamId, new CommentController.ReactionRequest(reactionType));
 
-        assertEquals(401, response.getStatusCode().value());
-        assertEquals("unauthenticated", ((Map<?, ?>) response.getBody()).get("error"));
+        assertRejected(response, status, error);
+        verify(commentRateLimiter, never()).tryAcquireReaction(any());
         verify(commentService, never()).toggleReaction(any(), any(), any());
     }
 
-    @Test
-    void toggleReaction_rejectsInvalidReactionType() {
-        ResponseEntity<?> response = controller.toggleReaction(
-                7L, "u1", new CommentController.ReactionRequest("NOT_A_REACTION"));
-
-        assertEquals(400, response.getStatusCode().value());
-        assertEquals("invalid_reaction_type", ((Map<?, ?>) response.getBody()).get("error"));
-        verify(commentService, never()).toggleReaction(any(), any(), any());
+    private static Stream<Arguments> invalidReactionRequests() {
+        return Stream.of(
+                Arguments.of(null, "THUMBS_UP", 401, "unauthenticated"),
+                Arguments.of("u1", "NOT_A_REACTION", 400, "invalid_reaction_type"));
     }
 
     @Test
@@ -195,8 +148,7 @@ class CommentControllerTest {
         ResponseEntity<?> response = controller.toggleReaction(
                 7L, "u1", new CommentController.ReactionRequest("HUG"));
 
-        assertEquals(429, response.getStatusCode().value());
-        assertEquals("rate_limit_exceeded", ((Map<?, ?>) response.getBody()).get("error"));
+        assertRejected(response, 429, "rate_limit_exceeded");
         verify(commentService, never()).toggleReaction(any(), any(), any());
     }
 
@@ -219,8 +171,7 @@ class CommentControllerTest {
     void archiveComment_returns401WhenUnauthenticated() {
         ResponseEntity<?> response = controller.archiveComment(7L, null);
 
-        assertEquals(401, response.getStatusCode().value());
-        assertEquals("unauthenticated", ((Map<?, ?>) response.getBody()).get("error"));
+        assertRejected(response, 401, "unauthenticated");
         verify(commentService, never()).archiveComment(any(), any());
     }
 

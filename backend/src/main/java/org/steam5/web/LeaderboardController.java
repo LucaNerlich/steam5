@@ -1,7 +1,6 @@
 package org.steam5.web;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +15,7 @@ import org.steam5.domain.ReviewGamePick;
 import org.steam5.domain.Season;
 import org.steam5.repository.GuessRepository;
 import org.steam5.repository.LeaderboardRefreshStateRepository;
+import org.steam5.service.CacheSupport;
 import org.steam5.service.LeaderboardService;
 import org.steam5.service.ReviewGameStateService;
 import org.steam5.service.SeasonService;
@@ -38,7 +38,6 @@ public class LeaderboardController {
     /**
      * Builds the leaderboard for the current review game date.
      *
-     * @return the leaderboard entries for the current review game date
      */
     @GetMapping("/today")
     @Cacheable(value = "leaderboard-live", key = "'today:' + T(org.steam5.domain.GameDate).todayUtc()", unless = "#result == null || #result.body == null")
@@ -52,11 +51,9 @@ public class LeaderboardController {
     /**
      * Builds the weekly leaderboard for either the current rolling period or the previous full week.
      *
-     * @param floating whether to include the seven days ending on the current date (served from
      *                 {@code mv_leaderboard_weekly}); otherwise, uses the Monday-through-Sunday week
      *                 immediately before the current week, computed live (not MV-backed — its window
      *                 doesn't match the MV's rolling definition)
-     * @return leaderboard entries for the selected period
      */
     @GetMapping("/weekly")
     @Cacheable(value = "leaderboard-static", key = "'weekly:' + #floating + ':' + T(org.steam5.domain.GameDate).todayUtc()", unless = "#result == null || #result.body == null")
@@ -65,7 +62,7 @@ public class LeaderboardController {
         final LocalDate today = picks.isEmpty() ? GameDate.todayUtc() : picks.getFirst().getPickDate();
 
         if (floating) {
-            return withRefreshedAtHeader(LeaderboardType.WEEKLY, leaderboardService.buildWeeklyLeaderboard(today));
+            return withRefreshedAtHeader(LeaderboardType.WEEKLY, leaderboardService.buildLeaderboard(LeaderboardType.WEEKLY, today));
         }
 
         // last full week: Monday..Sunday immediately before the current week
@@ -81,7 +78,6 @@ public class LeaderboardController {
      * Builds the leaderboard for the current season through the current date or the season end date,
      * served from {@code mv_leaderboard_season}.
      *
-     * @return the season leaderboard entries
      */
     @GetMapping("/season")
     public ResponseEntity<List<LeaderboardService.LeaderEntry>> season() {
@@ -90,33 +86,21 @@ public class LeaderboardController {
                 .orElseGet(() -> seasonService.ensureSeasonForDate(today));
         final LocalDate asOfDate = season.getEndDate().isBefore(today) ? season.getEndDate() : today;
         final String cacheKey = "season:" + season.getSeasonNumber() + ":" + asOfDate;
-        final Cache cache = cacheManager.getCache("leaderboard-static");
-        if (cache != null) {
-            final Cache.ValueWrapper wrapper = cache.get(cacheKey);
-            if (wrapper != null && wrapper.get() instanceof List<?> cached) {
-                @SuppressWarnings("unchecked")
-                final List<LeaderboardService.LeaderEntry> cachedEntries = (List<LeaderboardService.LeaderEntry>) cached;
-                return withRefreshedAtHeader(LeaderboardType.SEASON, cachedEntries);
-            }
-        }
-
-        final List<LeaderboardService.LeaderEntry> entries = leaderboardService.buildSeasonLeaderboard(asOfDate);
-        if (cache != null) {
-            cache.put(cacheKey, entries);
-        }
+        @SuppressWarnings("unchecked")
+        final List<LeaderboardService.LeaderEntry> entries = CacheSupport.getOrPut(cacheManager,
+                "leaderboard-static", cacheKey, List.class, () -> leaderboardService.buildLeaderboard(LeaderboardType.SEASON, asOfDate));
         return withRefreshedAtHeader(LeaderboardType.SEASON, entries);
     }
 
     /**
      * Retrieves the all-time leaderboard as of the current UTC date.
      *
-     * @return the all-time leaderboard entries
      */
     @GetMapping(value = {"", "/", "/all"})
     @Cacheable(value = "leaderboard-static", key = "'all-time:' + T(org.steam5.domain.GameDate).todayUtc()", unless = "#result == null || #result.body == null")
     public ResponseEntity<List<LeaderboardService.LeaderEntry>> allTime() {
         final LocalDate today = GameDate.todayUtc();
-        return withRefreshedAtHeader(LeaderboardType.ALL_TIME, leaderboardService.buildAllTimeLeaderboard(today));
+        return withRefreshedAtHeader(LeaderboardType.ALL_TIME, leaderboardService.buildLeaderboard(LeaderboardType.ALL_TIME, today));
     }
 
     /**
@@ -128,8 +112,7 @@ public class LeaderboardController {
     private ResponseEntity<List<LeaderboardService.LeaderEntry>> withRefreshedAtHeader(
             final LeaderboardType type, final List<LeaderboardService.LeaderEntry> entries) {
         final ResponseEntity.BodyBuilder builder = ResponseEntity.ok();
-        refreshStateRepository.findById(type)
-                .ifPresent(state -> builder.header("X-Leaderboard-Refreshed-At", state.getRefreshedAt().toString()));
+        RefreshedAtHeader.apply(builder, refreshStateRepository, type);
         return builder.body(entries);
     }
 }

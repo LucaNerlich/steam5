@@ -2,23 +2,11 @@ import {describe, expect, it, vi} from 'vitest';
 import {archiveHref, formatDate, formatPrice, formatRelativeTime, ordinal, placementTier} from './format';
 
 describe('ordinal', () => {
-    it('uses st/nd/rd/th for the common cases', () => {
-        expect(ordinal(1)).toBe('1st');
-        expect(ordinal(2)).toBe('2nd');
-        expect(ordinal(3)).toBe('3rd');
-        expect(ordinal(4)).toBe('4th');
-        expect(ordinal(21)).toBe('21st');
-        expect(ordinal(22)).toBe('22nd');
-        expect(ordinal(23)).toBe('23rd');
-    });
-
-    it('uses th for the 11/12/13 teens exception', () => {
-        expect(ordinal(11)).toBe('11th');
-        expect(ordinal(12)).toBe('12th');
-        expect(ordinal(13)).toBe('13th');
-        expect(ordinal(111)).toBe('111th');
-        expect(ordinal(112)).toBe('112th');
-        expect(ordinal(113)).toBe('113th');
+    it.each([
+        [1, '1st'], [2, '2nd'], [3, '3rd'], [4, '4th'], [21, '21st'], [22, '22nd'], [23, '23rd'],
+        [11, '11th'], [12, '12th'], [13, '13th'], [111, '111th'], [112, '112th'], [113, '113th'],
+    ])('formats %i as %s (including the 11/12/13 teens exception)', (value, expected) => {
+        expect(ordinal(value)).toBe(expected);
     });
 });
 
@@ -76,52 +64,40 @@ describe('formatDate', () => {
 describe('formatRelativeTime', () => {
     const now = new Date('2026-07-31T12:00:00Z');
 
-    it('returns just now for recent timestamps', () => {
-        expect(formatRelativeTime('2026-07-31T11:59:30Z', now)).toBe('just now');
+    it.each([
+        ['2026-07-31T11:59:30Z', 'just now'],
         // 45–59s must still read "just now", not "0m".
-        expect(formatRelativeTime('2026-07-31T11:59:15Z', now)).toBe('just now');
+        ['2026-07-31T11:59:15Z', 'just now'],
+        ['2026-07-31T11:50:00Z', '10m'],
+        ['2026-07-31T09:00:00Z', '3h'],
+        ['2026-07-29T12:00:00Z', '2d'],
+    ])('formats %s as %s', (iso, expected) => {
+        expect(formatRelativeTime(iso, now)).toBe(expected);
     });
 
-    it('returns minutes and hours for same-day ages', () => {
-        expect(formatRelativeTime('2026-07-31T11:50:00Z', now)).toBe('10m');
-        expect(formatRelativeTime('2026-07-31T09:00:00Z', now)).toBe('3h');
-    });
-
-    it('returns days under a week and a short date beyond that', () => {
-        expect(formatRelativeTime('2026-07-29T12:00:00Z', now)).toBe('2d');
+    it('returns a short date beyond a week and an empty string for invalid dates', () => {
         expect(formatRelativeTime('2026-07-20T12:00:00Z', now, 'en-US')).toBe('Jul 20, 2026');
-    });
-
-    it('returns an empty string for invalid dates', () => {
         expect(formatRelativeTime('not-a-date', now)).toBe('');
     });
 });
 
 describe('formatPrice', () => {
-    it('formats cents as a currency amount', () => {
-        expect(formatPrice(1999, 'USD', 'en-US')).toBe('$19.99');
-    });
-
-    it('treats nullish cents as zero', () => {
-        expect(formatPrice(undefined as unknown as number, 'USD', 'en-US')).toBe('$0.00');
-    });
-
-    it('falls back to a plain amount for an invalid currency code', () => {
-        expect(formatPrice(500, 'NOT_A_CURRENCY', 'en-US')).toBe('5.00 NOT_A_CURRENCY');
+    it.each([
+        [1999, 'USD', '$19.99'],
+        [undefined, 'USD', '$0.00'],
+        [500, 'NOT_A_CURRENCY', '5.00 NOT_A_CURRENCY'],
+    ])('formats %s %s as %s', (cents, currency, expected) => {
+        expect(formatPrice(cents as number, currency, 'en-US')).toBe(expected);
     });
 });
 
 describe('archiveHref', () => {
-    it('refuses the day the archive route rejects', () => {
-        expect(archiveHref('2026-11-30', '2026-11-30')).toBeNull();
-        expect(archiveHref('2026-12-01', '2026-11-30')).toBeNull();
-    });
-
-    it('links a finished day', () => {
-        expect(archiveHref('2026-11-29', '2026-11-30')).toBe('/review-guesser/archive/2026-11-29');
-    });
-
-    it('ignores a missing date', () => {
-        expect(archiveHref(null, '2026-11-30')).toBeNull();
+    it.each([
+        ['the day the archive route rejects', '2026-11-30', '2026-11-30', null],
+        ['a future day', '2026-12-01', '2026-11-30', null],
+        ['a finished day', '2026-11-29', '2026-11-30', '/review-guesser/archive/2026-11-29'],
+        ['a missing date', null, '2026-11-30', null],
+    ])('links %s', (_name, date, today, expected) => {
+        expect(archiveHref(date, today)).toBe(expected);
     });
 });

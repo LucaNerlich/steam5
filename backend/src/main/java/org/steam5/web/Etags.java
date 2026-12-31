@@ -49,7 +49,6 @@ final class Etags {
     }
 
     /**
-     * @return the weak ETag for grouped fields: every inner list is terminated by a
      * group-terminator byte after its NUL-terminated fields, so the boundary between the
      * groups is part of the digest; a null inner list contributes only its terminator
      */

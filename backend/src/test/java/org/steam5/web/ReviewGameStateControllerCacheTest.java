@@ -1,9 +1,6 @@
 package org.steam5.web;
 
-import io.micrometer.core.instrument.MeterRegistry;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.quartz.Scheduler;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.cache.annotation.AnnotationCacheOperationSource;
 import org.springframework.cache.annotation.Cacheable;
@@ -21,11 +18,6 @@ import org.steam5.domain.GameDate;
 import org.steam5.domain.Guess;
 import org.steam5.domain.ReviewGamePick;
 import org.steam5.domain.details.SteamAppDetail;
-import org.steam5.domain.details.SteamAppDetailService;
-import org.steam5.repository.GuessRepository;
-import org.steam5.repository.ReviewGamePickRepository;
-import org.steam5.repository.SteamAppReviewsRepository;
-import org.steam5.service.ReviewGameStateService;
 
 import java.lang.reflect.Field;
 import java.time.LocalDate;
@@ -37,9 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -57,39 +47,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 public class ReviewGameStateControllerCacheTest {
 
-    private ReviewGameStateService service;
-    private SteamAppDetailService detailService;
-    private GuessRepository guessRepository;
-    private SteamAppReviewsRepository reviewsRepository;
-    private ReviewGamePickRepository pickRepository;
-    private Scheduler scheduler;
-    private MeterRegistry meterRegistry;
+    private final ReviewGameStateControllerFixture fixture = new ReviewGameStateControllerFixture();
 
-    private ReviewGameStateController controller;
-
-    @BeforeEach
-    void setUp() {
-        service = mock(ReviewGameStateService.class);
-        detailService = mock(SteamAppDetailService.class);
-        guessRepository = mock(GuessRepository.class);
-        reviewsRepository = mock(SteamAppReviewsRepository.class);
-        pickRepository = mock(ReviewGamePickRepository.class);
-        scheduler = mock(Scheduler.class);
-        meterRegistry = mock(MeterRegistry.class);
-        controller = new ReviewGameStateController(service, detailService, guessRepository,
-                reviewsRepository, pickRepository, scheduler, meterRegistry,
-                new tools.jackson.databind.ObjectMapper());
+    private void stubStaleGuess(LocalDate today) {
+        final ReviewGamePick pick = new ReviewGamePick(1L, today, 42L, OffsetDateTime.now());
+        pick.setRoundIndex(1);
+        when(fixture.service.generateDailyPicks()).thenReturn(List.of(pick));
+        // The user has two guesses dated today: one for the current pick (42) and one
+        // left over from a pick that has since been replaced (99).
+        when(fixture.guessRepository.findAllForDay("u1", today)).thenReturn(List.of(
+                new Guess(1L, "u1", today, 1, 42L, "1-100", "1-100", 5, OffsetDateTime.now()),
+                new Guess(2L, "u1", today, 1, 99L, "101-1000", "1-100", 0, OffsetDateTime.now())));
     }
-
-    // --- Finding 2: per-user data must never be publicly cacheable ---
 
     @Test
     void myToday_returnsPrivateCacheControl() {
-        when(service.generateDailyPicks())
+        when(fixture.service.generateDailyPicks())
                 .thenReturn(List.of(new ReviewGamePick(1L, LocalDate.now(), 42L, OffsetDateTime.now())));
-        when(guessRepository.findAllForDay("u1", LocalDate.now())).thenReturn(List.of());
+        when(fixture.guessRepository.findAllForDay("u1", LocalDate.now())).thenReturn(List.of());
 
-        final ResponseEntity<?> res = controller.myToday("u1");
+        final ResponseEntity<?> res = fixture.controller.myToday("u1");
 
         assertEquals(200, res.getStatusCode().value());
         final String cc = res.getHeaders().getCacheControl();
@@ -103,17 +80,9 @@ public class ReviewGameStateControllerCacheTest {
     @SuppressWarnings("unchecked")
     void myToday_dropsGuessesNotBelongingToCurrentPicks() {
         final LocalDate today = LocalDate.now();
-        // Today's current picks contain appId 42 only (the round was regenerated).
-        final ReviewGamePick pick = new ReviewGamePick(1L, today, 42L, OffsetDateTime.now());
-        pick.setRoundIndex(1);
-        when(service.generateDailyPicks()).thenReturn(List.of(pick));
-        // The user has two guesses dated today: one for the current pick (42) and one
-        // left over from a pick that has since been replaced (99).
-        final Guess current = new Guess(1L, "u1", today, 1, 42L, "1-100", "1-100", 5, OffsetDateTime.now());
-        final Guess stale = new Guess(2L, "u1", today, 1, 99L, "101-1000", "1-100", 0, OffsetDateTime.now());
-        when(guessRepository.findAllForDay("u1", today)).thenReturn(List.of(current, stale));
+        stubStaleGuess(today);
 
-        final ResponseEntity<?> res = controller.myToday("u1");
+        final ResponseEntity<?> res = fixture.controller.myToday("u1");
 
         assertEquals(200, res.getStatusCode().value());
         final List<ReviewGameStateController.MyGuessDto> body =
@@ -129,14 +98,9 @@ public class ReviewGameStateControllerCacheTest {
         // /my/today already hid stale picks; /my/day for today must agree or the client
         // believes the round is still unguessed.
         final LocalDate today = GameDate.todayUtc();
-        final ReviewGamePick pick = new ReviewGamePick(1L, today, 42L, OffsetDateTime.now());
-        pick.setRoundIndex(1);
-        when(service.generateDailyPicks()).thenReturn(List.of(pick));
-        final Guess current = new Guess(1L, "u1", today, 1, 42L, "1-100", "1-100", 5, OffsetDateTime.now());
-        final Guess stale = new Guess(2L, "u1", today, 1, 99L, "101-1000", "1-100", 0, OffsetDateTime.now());
-        when(guessRepository.findAllForDay("u1", today)).thenReturn(List.of(current, stale));
+        stubStaleGuess(today);
 
-        final ResponseEntity<?> res = controller.myDay(today.toString(), "u1");
+        final ResponseEntity<?> res = fixture.controller.myDay(today.toString(), "u1");
 
         assertEquals(200, res.getStatusCode().value());
         final List<ReviewGameStateController.MyGuessDto> body =
@@ -149,10 +113,10 @@ public class ReviewGameStateControllerCacheTest {
     @Test
     void myDay_today_returnsPrivateLiveCacheControl() {
         final LocalDate today = LocalDate.now();
-        when(guessRepository.findAllForDay("u1", today)).thenReturn(List.of());
-        when(pickRepository.findByPickDate(today)).thenReturn(List.of());
+        when(fixture.guessRepository.findAllForDay("u1", today)).thenReturn(List.of());
+        when(fixture.pickRepository.findByPickDate(today)).thenReturn(List.of());
 
-        final ResponseEntity<?> res = controller.myDay(today.toString(), "u1");
+        final ResponseEntity<?> res = fixture.controller.myDay(today.toString(), "u1");
 
         assertEquals(200, res.getStatusCode().value());
         final String cc = res.getHeaders().getCacheControl();
@@ -162,10 +126,10 @@ public class ReviewGameStateControllerCacheTest {
 
     @Test
     void myDay_pastDate_returnsPrivateImmutableCacheControl() {
-        when(guessRepository.findAllForDay("u1", LocalDate.parse("2020-01-01"))).thenReturn(List.of());
-        when(pickRepository.findByPickDate(LocalDate.parse("2020-01-01"))).thenReturn(List.of());
+        when(fixture.guessRepository.findAllForDay("u1", LocalDate.parse("2020-01-01"))).thenReturn(List.of());
+        when(fixture.pickRepository.findByPickDate(LocalDate.parse("2020-01-01"))).thenReturn(List.of());
 
-        final ResponseEntity<?> res = controller.myDay("2020-01-01", "u1");
+        final ResponseEntity<?> res = fixture.controller.myDay("2020-01-01", "u1");
 
         assertEquals(200, res.getStatusCode().value());
         final String cc = res.getHeaders().getCacheControl();
@@ -178,9 +142,9 @@ public class ReviewGameStateControllerCacheTest {
 
     @Test
     void buckets_negotiates304PerRequestViaMvc() throws Exception {
-        when(service.getBucketLabels()).thenReturn(List.of("1-13"));
-        when(service.getBucketTitles()).thenReturn(List.of("0-13 reviews"));
-        final MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        when(fixture.service.getBucketLabels()).thenReturn(List.of("1-13"));
+        when(fixture.service.getBucketTitles()).thenReturn(List.of("0-13 reviews"));
+        final MockMvc mvc = MockMvcBuilders.standaloneSetup(fixture.controller).build();
 
         final MvcResult first = mvc.perform(get("/api/review-game/buckets"))
                 .andExpect(status().isOk())
@@ -200,10 +164,7 @@ public class ReviewGameStateControllerCacheTest {
 
     @Test
     void cacheUnlessExpression_cachesOnly2xxResponses() throws Exception {
-        final Field f = ReviewGameStateController.class.getDeclaredField("CACHE_ONLY_2XX");
-        f.setAccessible(true);
-        final String exprText = (String) f.get(null);
-        final Expression expr = new SpelExpressionParser().parseExpression(exprText);
+        final Expression expr = cacheUnlessExpr("CACHE_ONLY_2XX");
 
         // unless == false  => the result IS cached
         assertFalse(unless(expr, ResponseEntity.ok().body("payload")), "200 OK must be cached");
@@ -300,12 +261,12 @@ public class ReviewGameStateControllerCacheTest {
         interceptor.setCacheManager(cacheManager);
         interceptor.setCacheOperationSource(new AnnotationCacheOperationSource());
         interceptor.afterSingletonsInstantiated();
-        final ProxyFactory proxyFactory = new ProxyFactory(controller);
+        final ProxyFactory proxyFactory = new ProxyFactory(fixture.controller);
         proxyFactory.addAdvice(interceptor);
         final ReviewGameStateController cachingController = (ReviewGameStateController) proxyFactory.getProxy();
 
-        when(service.getBucketLabels()).thenReturn(List.of("1-13"));
-        when(service.getBucketTitles()).thenReturn(List.of("0-13 reviews"));
+        when(fixture.service.getBucketLabels()).thenReturn(List.of("1-13"));
+        when(fixture.service.getBucketTitles()).thenReturn(List.of("0-13 reviews"));
 
         assertEquals(200, cachingController.buckets().getStatusCode().value());
         final ResponseEntity<?> cached =

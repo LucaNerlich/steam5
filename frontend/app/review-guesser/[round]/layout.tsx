@@ -7,7 +7,6 @@ export const revalidate = 60;
 /**
  * Loads the current review game date.
  *
- * @returns The game date, or `null` if it cannot be loaded or is unavailable.
  */
 async function loadTodayDate(): Promise<string | null> {
     const data = await loadTodayState();
@@ -20,7 +19,6 @@ async function loadTodayDate(): Promise<string | null> {
  * The provider stays mounted even when the date is unavailable: its consumers require
  * the context, and an empty scope simply does not open a socket.
  *
- * @returns The review-guesser content wrapped with round presence context.
  */
 export default async function ReviewGuesserRoundLayout({children}: {children: ReactNode}) {
     const gameDate = await loadTodayDate();

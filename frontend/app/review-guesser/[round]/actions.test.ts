@@ -27,6 +27,10 @@ function form(appId: unknown, bucketGuess: unknown): FormData {
     return fd;
 }
 
+function submit(appId: unknown, bucketGuess: unknown) {
+    return submitGuessAction(undefined, form(appId, bucketGuess));
+}
+
 function mockResponse(status: number, body: unknown) {
     return {
         ok: status >= 200 && status < 300,
@@ -61,6 +65,11 @@ function stubCalls(...guessResponses: Response[]) {
     for (const r of guessResponses) fetchMock.mockResolvedValueOnce(r);
 }
 
+function resetCalls(...guessResponses: Response[]) {
+    fetchMock.mockReset();
+    stubCalls(...guessResponses);
+}
+
 describe('submitGuessAction backend origin', () => {
     it('fails closed on a plain-http remote backend in production', async () => {
         vi.stubEnv('NODE_ENV', 'production');
@@ -70,7 +79,7 @@ describe('submitGuessAction backend origin', () => {
 
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         expect(res).toEqual({ok: false, appId: 10, error: 'Could not reach the game service — please try again.'});
         expect(fetchMock).not.toHaveBeenCalled();
@@ -85,45 +94,32 @@ describe('submitGuessAction backend origin', () => {
         fetchMock.mockResolvedValueOnce(mockResponse(200, todayBody));
         fetchMock.mockResolvedValueOnce(mockResponse(200, okBody));
 
-        await submitGuessAction(undefined, form(10, 'Positive'));
+        await submit(10, 'Positive');
 
         expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.com/api/review-game/today');
     });
 });
 
 describe('submitGuessAction input validation', () => {
-    it('rejects a missing/invalid appId', async () => {
-        const res = await submitGuessAction(undefined, form(undefined, 'Positive'));
-        expect(res).toEqual({ok: false, error: 'Invalid input'});
-        expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('rejects a negative appId', async () => {
-        const res = await submitGuessAction(undefined, form(-5, 'Positive'));
+    it.each([
+        ['a missing appId', undefined],
+        ['a negative appId', -5],
+        ['a prefixed string as appId', '10abc'],
+        ['a decimal as appId', '1.5'],
+        ['an exponent form as appId', '1e2'],
+        ['leading/trailing whitespace as appId', ' 10'],
+        ['an unsafe integer as appId', '99999999999999999999'],
+    ])('rejects %s', async (_label, appId) => {
+        const res = await submit(appId, 'Positive');
         expect(res).toEqual({ok: false, error: 'Invalid input'});
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it.each([
-        ['a prefixed string', '10abc'],
-        ['a decimal', '1.5'],
-        ['an exponent form', '1e2'],
-        ['leading/trailing whitespace', ' 10'],
-        ['an unsafe integer', '99999999999999999999'],
-    ])('rejects %s as appId', async (_label, raw) => {
-        const res = await submitGuessAction(undefined, form(raw, 'Positive'));
-        expect(res).toEqual({ok: false, error: 'Invalid input'});
-        expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('rejects a missing bucketGuess', async () => {
-        const res = await submitGuessAction(undefined, form(10, undefined));
-        expect(res).toEqual({ok: false, appId: 10, error: 'Invalid input'});
-        expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('rejects an oversized bucketGuess', async () => {
-        const res = await submitGuessAction(undefined, form(10, 'x'.repeat(51)));
+        ['a missing bucketGuess', undefined],
+        ['an oversized bucketGuess', 'x'.repeat(51)],
+    ])('rejects %s', async (_label, bucketGuess) => {
+        const res = await submit(10, bucketGuess);
         expect(res).toEqual({ok: false, appId: 10, error: 'Invalid input'});
         expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -131,7 +127,7 @@ describe('submitGuessAction input validation', () => {
     it('rejects a bucketGuess that is not one of today’s bucket labels', async () => {
         stubCalls();
 
-        const res = await submitGuessAction(undefined, form(10, '0+'));
+        const res = await submit(10, '0+');
 
         expect(res).toEqual({ok: false, appId: 10, error: 'Invalid input'});
         expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -140,7 +136,7 @@ describe('submitGuessAction input validation', () => {
     it('fails closed when today’s buckets cannot be loaded', async () => {
         fetchMock.mockResolvedValueOnce(mockResponse(500, {}));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         expect(res).toEqual({ok: false, appId: 10, error: 'Could not load today’s game — please try again'});
         expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -153,7 +149,7 @@ describe('submitGuessAction with a session cookie (authenticated)', () => {
     it('routes to the authenticated endpoint with a Bearer header and marks the guess persisted', async () => {
         stubCalls(mockResponse(200, okBody));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         const [url, init] = fetchMock.mock.calls[1];
         expect(url).toBe(`${BACKEND}/api/review-game/guess-auth`);
@@ -164,7 +160,7 @@ describe('submitGuessAction with a session cookie (authenticated)', () => {
     it('flags a 401 as unauthorized (cookie present but invalid — the silent-logout case)', async () => {
         stubCalls(mockResponse(401, {error: 'nope'}));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         expect(res).toEqual({ok: false, appId: 10, unauthorized: true, error: 'unauthorized'});
     });
@@ -172,7 +168,7 @@ describe('submitGuessAction with a session cookie (authenticated)', () => {
     it('returns a generic upstream error for non-401 failures', async () => {
         stubCalls(mockResponse(500, {}));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         expect(res).toEqual({ok: false, appId: 10, error: 'Upstream error 500'});
         expect(res.unauthorized).toBeUndefined();
@@ -185,7 +181,7 @@ describe('submitGuessAction without a session cookie (anonymous)', () => {
     it('routes to the anonymous endpoint without an auth header and marks the guess not persisted', async () => {
         stubCalls(mockResponse(200, okBody));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         const [url, init] = fetchMock.mock.calls[1];
         expect(url).toBe(`${BACKEND}/api/review-game/guess`);
@@ -198,7 +194,7 @@ describe('submitGuessAction without a session cookie (anonymous)', () => {
     it('does not flag anonymous failures as unauthorized', async () => {
         stubCalls(mockResponse(500, {}));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         expect(res).toEqual({ok: false, appId: 10, error: 'Upstream error 500'});
     });
@@ -207,7 +203,7 @@ describe('submitGuessAction without a session cookie (anonymous)', () => {
         headerGet.mockImplementation((name: string) => (name === 'x-forwarded-for' ? '203.0.113.7' : null));
         stubCalls(mockResponse(200, okBody));
 
-        await submitGuessAction(undefined, form(10, 'Positive'));
+        await submit(10, 'Positive');
 
         const [, init] = fetchMock.mock.calls[1];
         expect((init.headers as Record<string, string>)['x-forwarded-for']).toBeUndefined();
@@ -217,7 +213,7 @@ describe('submitGuessAction without a session cookie (anonymous)', () => {
     it('omits x-forwarded-for entirely when the inbound request has none', async () => {
         stubCalls(mockResponse(200, okBody));
 
-        await submitGuessAction(undefined, form(10, 'Positive'));
+        await submit(10, 'Positive');
 
         const [, init] = fetchMock.mock.calls[1];
         expect((init.headers as Record<string, string>)['x-forwarded-for']).toBeUndefined();
@@ -229,7 +225,7 @@ describe('submitGuessAction without a session cookie (anonymous)', () => {
         fetchMock.mockResolvedValueOnce(mockResponse(200, todayBody));
         fetchMock.mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:8080'));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         expect(res).toEqual({ok: false, appId: 10, error: 'Could not reach the game server — try again'});
         expect(JSON.stringify(res)).not.toContain('127.0.0.1');
@@ -242,32 +238,26 @@ describe('submitGuessAction appId stamp (round scoping)', () => {
 
     it('stamps every failure branch with the requested appId', async () => {
         stubCalls(mockResponse(500, {}));
-        expect(await submitGuessAction(undefined, form(10, 'Positive')))
-            .toMatchObject({ok: false, appId: 10});
+        expect(await submit(10, 'Positive')).toMatchObject({ok: false, appId: 10});
 
-        fetchMock.mockReset();
-        stubCalls(mockResponse(401, {error: 'nope'}));
+        resetCalls(mockResponse(401, {error: 'nope'}));
         cookieGet.mockReturnValue({value: 'jwt-token'});
-        expect(await submitGuessAction(undefined, form(10, 'Positive')))
-            .toMatchObject({ok: false, appId: 10, unauthorized: true});
+        expect(await submit(10, 'Positive')).toMatchObject({ok: false, appId: 10, unauthorized: true});
 
-        fetchMock.mockReset();
+        resetCalls();
         fetchMock.mockResolvedValueOnce(mockResponse(500, {}));
-        expect(await submitGuessAction(undefined, form(10, 'Positive')))
-            .toMatchObject({ok: false, appId: 10});
+        expect(await submit(10, 'Positive')).toMatchObject({ok: false, appId: 10});
 
         cookieGet.mockReturnValue(undefined);
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        fetchMock.mockReset();
-        fetchMock.mockResolvedValueOnce(mockResponse(200, todayBody));
+        resetCalls();
         fetchMock.mockRejectedValue(new Error('connect ECONNREFUSED'));
-        expect(await submitGuessAction(undefined, form(10, 'Positive')))
-            .toMatchObject({ok: false, appId: 10});
+        expect(await submit(10, 'Positive')).toMatchObject({ok: false, appId: 10});
         consoleError.mockRestore();
     });
 
     it('does not stamp a branch whose requested appId never parsed', async () => {
-        const res = await submitGuessAction(undefined, form('10abc', 'Positive'));
+        const res = await submit('10abc', 'Positive');
         expect(res.appId).toBeUndefined();
     });
 
@@ -276,7 +266,7 @@ describe('submitGuessAction appId stamp (round scoping)', () => {
         // state must fail the pick gate, or the previous round's banner would render here.
         stubCalls(mockResponse(500, {}));
 
-        const res = await submitGuessAction(undefined, form(10, 'Positive'));
+        const res = await submit(10, 'Positive');
 
         expect(res).toMatchObject({ok: false, appId: 10, error: 'Upstream error 500'});
         expect(isActionStateForPick(res, 11)).toBe(false);

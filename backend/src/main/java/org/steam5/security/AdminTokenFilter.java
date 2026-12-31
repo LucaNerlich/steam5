@@ -69,7 +69,7 @@ public class AdminTokenFilter extends OncePerRequestFilter {
 
         final String providedToken = request.getHeader(ADMIN_HEADER);
 
-        // Fix #3: use a constant-time comparison to prevent timing-oracle attacks
+        // use a constant-time comparison to prevent timing-oracle attacks
         // that could reveal the token character-by-character via response latency.
         // String.equals() short-circuits on the first differing byte, leaking timing info.
         if (!StringUtils.hasText(providedToken)

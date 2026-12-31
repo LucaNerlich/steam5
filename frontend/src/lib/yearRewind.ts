@@ -1,5 +1,61 @@
 import {formatDate} from "@/lib/format";
 import {fetchBackendJson} from "@/lib/backend";
+import type {InsightType} from "@/lib/insights";
+
+export type ProfileAward = {
+    seasonId: number;
+    seasonNumber: number;
+    seasonStart: string;
+    seasonEnd: string;
+    category: string;
+    categoryLabel: string;
+    placementLevel: number;
+    metricValue: number;
+    tiebreakRoll?: number | null;
+};
+
+export type ProfileSpotlight = {
+    gameDate: string;
+    insightType: InsightType;
+    headline: string;
+    detail: string;
+    statLabel?: string | null;
+    statValue?: number | null;
+};
+
+export type ProfileResponse = {
+    steamId: string;
+    personaName?: string | null;
+    avatar?: string | null;
+    avatarBlurdata?: string | null;
+    profileUrl?: string | null;
+    stats: {
+        totalPoints: number;
+        rounds: number;
+        hits: number;
+        tooHigh: number;
+        tooLow: number;
+        avgPoints: number;
+        perfectDays: number;
+    };
+    streaks: {
+        current: number;
+        longest: number;
+    };
+    days: Array<{
+        date: string;
+        rounds: Array<{
+            roundIndex: number;
+            appId: number;
+            appName?: string;
+            selectedBucket: string;
+            actualBucket: string;
+            points: number;
+        }>;
+    }>;
+    awards: ProfileAward[];
+    spotlights: ProfileSpotlight[];
+};
 
 export type YearRewindListResponse = {
     steamId: string;
@@ -75,24 +131,8 @@ export type YearRewindResponse = {
             }>;
         } | null;
     } | null;
-    awards?: Array<{
-        seasonId: number;
-        seasonNumber: number;
-        seasonStart: string;
-        seasonEnd: string;
-        category: string;
-        categoryLabel: string;
-        placementLevel: number;
-        metricValue: number;
-    }>;
-    spotlights?: Array<{
-        gameDate: string;
-        insightType: string;
-        headline: string;
-        detail: string;
-        statLabel?: string | null;
-        statValue?: number | null;
-    }>;
+    awards?: ProfileAward[];
+    spotlights?: ProfileSpotlight[];
     share?: {
         path: string;
         ogVariant: string;

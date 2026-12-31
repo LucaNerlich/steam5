@@ -1,22 +1,18 @@
 # Steam5 monitoring stack: Prometheus + Grafana.
 #
-# The Prometheus entrypoint shim and config template are inlined below as
-# top-level `configs:` and exist ONLY here — there is deliberately no on-disk
-# `prometheus/entrypoint.sh` / `prometheus.yml.tpl` to keep in sync. Coolify's
-# Git deploy mode ships only this compose file, and no configuration files are
-# mounted from disk, so this file is what a deployment runs: edit the inlined
-# content directly (escape every literal `$` as `$$`).
+# All stack configuration — the Prometheus entrypoint shim and config template,
+# alert rules, Grafana provisioning files and dashboards — is inlined below as
+# top-level `configs:` and exists ONLY here. Coolify's Git deploy mode ships
+# only this compose file, and no configuration files are mounted from disk, so
+# this file is what a deployment runs: edit the inlined content directly
+# (escape every literal `$` as `$$`).
 #
-# The alert rules and the Grafana provisioning files ARE mirrored from disk
-# under `monitoring/prometheus/` and `monitoring/grafana/` (`provisioning/` and
-# `dashboards-json/`). Keep the inlined copies below in sync when editing those
-# (again escaping `$` as `$$`).
-#
-# Dashboards: every JSON under `monitoring/grafana/dashboards-json/` is mounted
-# read-only under /etc/grafana so a fresh deploy provisions them and recreating
-# the data volume cannot lose them. When editing a dashboard, re-inline it here
-# the same way (indent the JSON by six spaces and escape every literal `$` as
-# `$$` — the dashboards use Grafana template variables like `$cache`).
+# Grafana mounts every dashboard config read-only under /etc/grafana so a fresh
+# deploy provisions them and recreating the data volume cannot lose them. To
+# add or edit a dashboard, edit its `grafana_dashboard_*` config below (indent
+# the JSON by six spaces and escape every literal `$` as `$$` — the dashboards
+# use Grafana template variables like `$cache`), mount it under
+# /etc/grafana/dashboards-json/<file>, and apply with `docker compose up -d grafana`.
 #
 # Image tags and data directories default to the pinned / production values and
 # are overridable from the environment (`PROMETHEUS_IMAGE`, `GRAFANA_IMAGE`,
@@ -304,10 +300,10 @@ configs:
             - targets:
                 - @@POSTGRES_EXPORTER_TARGET@@
   prometheus_alert_rules:
-    # Source-of-truth: monitoring/prometheus/alert_rules.yml. Keep this
-    # inlined copy in sync — Coolify's Git deploy mode ships only this
-    # compose file. No templating is needed here, so the content is used
-    # as-is at /etc/prometheus/alert_rules.yml.
+    # Edited in place here — Coolify's Git deploy mode ships only this compose
+    # file. Escape every literal `$` as `$$` (Prometheus templates use `$labels`
+    # and `$value`). No templating is needed here, so the content is used as-is
+    # at /etc/prometheus/alert_rules.yml.
     content: |
       groups:
         - name: steam5-backend
@@ -435,11 +431,9 @@ configs:
   grafana_dashboards_provider:
     content: |
       # Dashboard provider: loads every *.json dashboard mounted into
-      # /etc/grafana/dashboards-json on the container. The dashboards are compose
-      # configs rather than host binds (Coolify's Git deploy mode ships only the
-      # compose file), so this file is mirrored inline as
-      # `grafana_dashboards_provider` in docker-compose.yml — keep both copies in
-      # sync when editing.
+      # /etc/grafana/dashboards-json on the container. Both the provider and
+      # dashboards are inlined compose configs rather than host binds (Coolify's
+      # Git deploy mode ships only the compose file).
       apiVersion: 1
 
       providers:

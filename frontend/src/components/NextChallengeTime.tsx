@@ -1,16 +1,14 @@
 "use client";
 
 import useSWR from "swr";
+import {fetchJson} from "@/lib/backend";
 
-const fetcher = (url: string) => fetch(url, {headers: {accept: 'application/json'}}).then(r => {
-    if (!r.ok) throw new Error(`Failed to load ${url}: ${r.status}`);
-    return r.json();
-});
+type NextChallengeTimeData = {nextChallengeTime: string, serverTimezoneOffset: number};
 
 export default function NextChallengeTime() {
-    const { data: nextChallengeData } = useSWR<{nextChallengeTime: string, serverTimezoneOffset: number}>(
+    const { data: nextChallengeData } = useSWR<NextChallengeTimeData>(
         '/api/review-game/next-challenge-time',
-        fetcher,
+        (url) => fetchJson<NextChallengeTimeData>(url),
         {
             refreshInterval: 60000, // Refresh every minute
             revalidateOnFocus: true,
@@ -33,8 +31,6 @@ export default function NextChallengeTime() {
  * anything, while the real failure mode went unguarded: a malformed timestamp rendered as
  * "NaN:NaN AM" (truthy, so the caller's null check passed it through) instead of hiding the line.</p>
  *
- * @param raw ISO-8601 UTC timestamp from the backend, e.g. "2025-11-12T00:01Z"
- * @returns the local 12-hour time, or null when there is nothing usable to show
  */
 export function formatChallengeTime(raw: string | null | undefined): string | null {
     if (!raw) return null;

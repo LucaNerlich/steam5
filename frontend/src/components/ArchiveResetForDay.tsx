@@ -2,7 +2,7 @@
 
 import React, {useSyncExternalStore} from "react";
 import {clearAll, clearDay, hasAny} from "@/lib/storage";
-import useStoredDay, {notifyStoredDayChanged, subscribeStoredDay} from "@/components/round/useStoredDay";
+import useStoredDay, {subscribeStoredDay} from "@/components/round/useStoredDay";
 
 // localStorage cannot be read on the server, so the "any stored day" flag is an external
 // store with a `false` server snapshot: reading it during render made the server emit no
@@ -23,15 +23,8 @@ export default function ArchiveResetForDay({date}: { date: string }): React.Reac
     const hasAnyDay = Boolean(stored?.results && Object.keys(stored.results).length > 0);
     const hasAnyGlobal = useSyncExternalStore(subscribeStoredDay, hasAnyStoredDay, noStoredDayOnServer);
 
-    const resetDay = () => {
-        clearDay(date);
-        notifyStoredDayChanged();
-    };
-
-    const resetAll = () => {
-        clearAll();
-        notifyStoredDayChanged();
-    };
+    const resetDay = () => clearDay(date);
+    const resetAll = () => clearAll();
 
     if (!hasAnyDay && !hasAnyGlobal) return null;
 

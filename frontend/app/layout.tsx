@@ -4,7 +4,8 @@ import UmamiAnalytics from "@/components/UmamiAnalytics";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { AuthProvider } from "@/contexts/AuthContext";
-import { SITE_BASE, serializeJsonLd } from "@/lib/seo";
+import JsonLd from "@/components/JsonLd";
+import { pageMetadata, SITE_BASE } from "@/lib/seo";
 import localFont from "next/font/local";
 
 const krypton = localFont({
@@ -113,12 +114,24 @@ const metadataBase = (() => {
     }
 })();
 
+const baseMetadata = pageMetadata({
+    title: 'Steam5',
+    description,
+    path: '/',
+    openGraph: {
+        emails: 'luca.nerlich@gmail.com',
+        siteName: 'Steam5',
+        locale: 'en_US',
+        type: 'website',
+    },
+});
+
 export const metadata: Metadata = {
+    ...baseMetadata,
     title: {
         default: 'Steam5',
         template: '%s | Steam5',
     },
-    description: description,
     keywords: [
         'Steam',
         'Steam reviews',
@@ -136,26 +149,7 @@ export const metadata: Metadata = {
         address: true,
         telephone: false,
     },
-    alternates: {
-        canonical: `/`,
-    },
     metadataBase,
-    openGraph: {
-        emails: 'luca.nerlich@gmail.com',
-        title: 'Steam5',
-        description: description,
-        url: '/',
-        siteName: 'Steam5',
-        locale: 'en_US',
-        images: ['/og'],
-        type: 'website',
-    },
-    twitter: {
-        card: 'summary_large_image',
-        title: 'Steam5',
-        description: description,
-        images: ['/og'],
-    },
     applicationName: 'Steam5',
     abstract: description,
     category: 'Games, Technology',
@@ -186,7 +180,7 @@ export default function RootLayout({
 }>) {
     // Signed-out initial state: reading cookies/headers here opted every route into dynamic
     // rendering and neutralized each page's `revalidate`. AuthProvider revalidates
-    // /api/auth/me on mount, and theme-init.js applies the theme cookie before hydration.
+    // /api/auth/me on mount, and the inline head bootstrap applies the theme cookie before hydration.
     return (
         <html
             data-scroll-behavior="smooth"
@@ -198,14 +192,8 @@ export default function RootLayout({
             <script dangerouslySetInnerHTML={{__html: THEME_BOOTSTRAP}}/>
         </head>
         <body>
-        <script
-            type="application/ld+json"
-            dangerouslySetInnerHTML={{__html: serializeJsonLd(websiteSchema)}}
-        />
-        <script
-            type="application/ld+json"
-            dangerouslySetInnerHTML={{__html: serializeJsonLd(organizationSchema)}}
-        />
+        <JsonLd data={websiteSchema}/>
+        <JsonLd data={organizationSchema}/>
         <link rel="preconnect" href={origin}/>
         <link rel="dns-prefetch" href={origin}/>
         <AuthProvider initialAuth={{isSignedIn: false}}>

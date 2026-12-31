@@ -55,11 +55,6 @@ public class SeasonService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<Season> findLatestSeason() {
-        return seasonRepository.findTopByOrderBySeasonNumberDesc();
-    }
-
-    @Transactional(readOnly = true)
     public List<Season> findActiveSeasons() {
         return seasonRepository.findAllByStatusOrderBySeasonNumberAsc(SeasonStatus.ACTIVE);
     }
@@ -287,9 +282,9 @@ public class SeasonService {
 
         List<GuessRepository.SeasonStatRow> rows = guessRepository.findSeasonStats(managed.getStartDate(), managed.getEndDate());
         Map<String, Integer> longestStreaks = loadLongestStreaks(managed.getStartDate(), managed.getEndDate());
-        Map<String, SeasonStats> statsByPlayer = rows.stream()
+        Map<String, PlayerSeasonStat> statsByPlayer = rows.stream()
                 .map(row -> buildSeasonStats(row, longestStreaks.getOrDefault(row.getSteamId(), 0)))
-                .collect(Collectors.toMap(SeasonStats::steamId, Function.identity()));
+                .collect(Collectors.toMap(PlayerSeasonStat::steamId, Function.identity()));
         final int minRoundsRequired = Math.max(1, seasonProperties.getAwards().getMinRounds());
         statsByPlayer.entrySet().removeIf(entry -> entry.getValue().rounds() < minRoundsRequired);
 
@@ -307,14 +302,16 @@ public class SeasonService {
         return seasonRepository.save(managed);
     }
 
-    private SeasonStats buildSeasonStats(GuessRepository.SeasonStatRow row, int longestStreak) {
+    private PlayerSeasonStat buildSeasonStats(GuessRepository.SeasonStatRow row, int longestStreak) {
         long totalPoints = coerce(row.getTotalPoints());
         long hits = coerce(row.getHits());
         long flops = coerce(row.getFlops());
         long rounds = coerce(row.getRounds());
         long activeDays = row.getActiveDays() != null ? row.getActiveDays() : 0;
         double avgPointsPerDay = activeDays > 0 ? (double) totalPoints / activeDays : 0d;
-        return new SeasonStats(row.getSteamId(), totalPoints, hits, flops, rounds, activeDays, avgPointsPerDay, longestStreak);
+        double avgPointsPerRound = rounds > 0 ? (double) totalPoints / rounds : 0d;
+        return new PlayerSeasonStat(row.getSteamId(), totalPoints, hits, flops, rounds, activeDays,
+                avgPointsPerDay, avgPointsPerRound, longestStreak);
     }
 
     private Map<String, Integer> loadLongestStreaks(LocalDate startDate, LocalDate endDate) {
@@ -325,19 +322,19 @@ public class SeasonService {
 
     private List<SeasonAwardResult> generateAwardsForCategory(Season season,
                                                               SeasonAwardCategory category,
-                                                              Map<String, SeasonStats> statsByPlayer,
+                                                              Map<String, PlayerSeasonStat> statsByPlayer,
                                                               int minRoundsRequired) {
         if (statsByPlayer.isEmpty()) {
             return List.of();
         }
 
         final int maxPlacements = Math.max(1, seasonProperties.getAwards().getMaxPlacements());
-        Comparator<SeasonStats> comparator = Comparator
-                .comparingLong((SeasonStats stats) -> metricValue(category, stats))
+        Comparator<PlayerSeasonStat> comparator = Comparator
+                .comparingLong((PlayerSeasonStat stats) -> metricValue(category, stats))
                 .reversed()
                 .thenComparingInt(stats -> tieBreakRoll(season, category, stats.steamId()));
 
-        List<SeasonStats> ordered = statsByPlayer.values().stream()
+        List<PlayerSeasonStat> ordered = statsByPlayer.values().stream()
                 .filter(stats -> stats.rounds() >= minRoundsRequired)
                 .filter(stats -> metricValue(category, stats) > 0)
                 .sorted(comparator)
@@ -346,7 +343,7 @@ public class SeasonService {
 
         List<SeasonAwardResult> results = new ArrayList<>(ordered.size());
         for (int i = 0; i < ordered.size(); i++) {
-            SeasonStats stats = ordered.get(i);
+            PlayerSeasonStat stats = ordered.get(i);
             results.add(buildAward(season, category, stats, i + 1));
         }
         return results;
@@ -354,7 +351,7 @@ public class SeasonService {
 
     private SeasonAwardResult buildAward(Season season,
                                          SeasonAwardCategory category,
-                                         SeasonStats stats,
+                                         PlayerSeasonStat stats,
                                          int placementLevel) {
         long metricValue = metricValue(category, stats);
         int roll = tieBreakRoll(season, category, stats.steamId());
@@ -370,7 +367,7 @@ public class SeasonService {
         return result;
     }
 
-    private long metricValue(SeasonAwardCategory category, SeasonStats stats) {
+    private long metricValue(SeasonAwardCategory category, PlayerSeasonStat stats) {
         return switch (category) {
             case MOST_POINTS -> stats.totalPoints();
             case MOST_HITS -> stats.hits();
@@ -384,28 +381,10 @@ public class SeasonService {
         Map<String, Integer> longestStreaks = loadLongestStreaks(season.getStartDate(), statsEnd);
         return rows.stream()
                 .map(row -> buildSeasonStats(row, longestStreaks.getOrDefault(row.getSteamId(), 0)))
-                .map(this::mapPlayerSeasonStat)
                 .sorted(Comparator.comparingLong(PlayerSeasonStat::totalPoints)
                         .reversed()
                         .thenComparing(PlayerSeasonStat::steamId))
                 .toList();
-    }
-
-    private PlayerSeasonStat mapPlayerSeasonStat(SeasonStats stats) {
-        double avgPointsPerRound = stats.rounds() > 0
-                ? (double) stats.totalPoints() / stats.rounds()
-                : 0d;
-        return new PlayerSeasonStat(
-                stats.steamId(),
-                stats.totalPoints(),
-                stats.hits(),
-                stats.flops(),
-                stats.rounds(),
-                stats.activeDays(),
-                stats.avgPointsPerDay(),
-                avgPointsPerRound,
-                stats.longestStreak()
-        );
     }
 
     private SeasonSummary summarizeSeason(Season season,
@@ -488,14 +467,20 @@ public class SeasonService {
         return value == null ? 0 : value;
     }
 
-    private record SeasonStats(String steamId,
-                               long totalPoints,
-                               long hits,
-                               long flops,
-                               long rounds,
-                               long activeDays,
-                               double avgPointsPerDay,
-                               long longestStreak) {
+    public static Map<String, Object> awardToMap(final SeasonAwardResult result, final boolean includeTiebreakRoll) {
+        final Map<String, Object> row = new LinkedHashMap<>();
+        row.put("seasonId", result.getSeason().getId());
+        row.put("seasonNumber", result.getSeason().getSeasonNumber());
+        row.put("seasonStart", result.getSeason().getStartDate().toString());
+        row.put("seasonEnd", result.getSeason().getEndDate().toString());
+        row.put("category", result.getCategory().name());
+        row.put("categoryLabel", result.getCategory().getLabel());
+        row.put("placementLevel", result.getPlacementLevel());
+        row.put("metricValue", result.getMetricValue());
+        if (includeTiebreakRoll) {
+            row.put("tiebreakRoll", result.getTiebreakRoll());
+        }
+        return row;
     }
 
     public record SeasonReport(SeasonSummary summary,

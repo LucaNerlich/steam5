@@ -94,8 +94,6 @@ export function steamStoreUrl(appId: number): string {
 /**
  * Builds the API URL for comments associated with a game date.
  *
- * @param gameDate - The game date used to identify the comments
- * @returns The encoded comments API URL
  */
 export function commentsUrl(gameDate: string): string {
     return `/api/review-game/comments/${encodeURIComponent(gameDate)}`;
@@ -104,8 +102,6 @@ export function commentsUrl(gameDate: string): string {
 /**
  * Fetches comments associated with a game date.
  *
- * @param gameDate - The game date used to identify the comments.
- * @returns The comments associated with the game date.
  */
 export async function fetchComments(gameDate: string): Promise<DayComment[]> {
     // The route already sets the policy: no-store for authenticated, max-age=30 for today,
@@ -118,30 +114,31 @@ export async function fetchComments(gameDate: string): Promise<DayComment[]> {
     return res.json();
 }
 
+async function postCommentMutation(path: string, fallback: string, init: RequestInit = {}): Promise<Response> {
+    const res = await fetch(path, {method: "POST", ...init, cache: "no-store"});
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as ApiErrorBody;
+        throw commentMutationError(res.status, err, fallback);
+    }
+    return res;
+}
+
 /**
  * Toggles a reaction on a comment.
  *
- * @param commentId - The identifier of the comment to update
- * @param reactionType - The reaction type to toggle
- * @returns The comment's updated reactions
  */
 export async function toggleReaction(
     commentId: number,
     reactionType: ReactionType,
 ): Promise<CommentReactionDto[]> {
-    const res = await fetch(
+    const res = await postCommentMutation(
         `/api/review-game/comments/reactions/${encodeURIComponent(String(commentId))}`,
+        "Failed to toggle reaction",
         {
-            method: "POST",
             headers: {"content-type": "application/json", accept: "application/json"},
             body: JSON.stringify({reactionType}),
-            cache: "no-store",
         },
     );
-    if (!res.ok) {
-        const err = await res.json().catch(() => ({})) as ApiErrorBody;
-        throw commentMutationError(res.status, err, "Failed to toggle reaction");
-    }
     return res.json();
 }
 
@@ -158,8 +155,6 @@ export class MentionSearchRateLimitedError extends Error {
  * non-OK responses, since this drives a debounced, best-effort suggestion UI — except a 429,
  * which throws {@link MentionSearchRateLimitedError} so it isn't indistinguishable from "no matches".
  *
- * @param q - The partial persona name typed after '@'.
- * @returns Matching mention candidates, or an empty list on failure.
  */
 export async function searchMentionCandidates(q: string): Promise<MentionCandidate[]> {
     try {
@@ -179,16 +174,9 @@ export async function searchMentionCandidates(q: string): Promise<MentionCandida
  * Soft-archives a comment (moderator only).
  */
 export async function archiveComment(commentId: number): Promise<void> {
-    const res = await fetch(
+    await postCommentMutation(
         `/api/review-game/comments/archive/${encodeURIComponent(String(commentId))}`,
-        {
-            method: "POST",
-            headers: {accept: "application/json"},
-            cache: "no-store",
-        },
+        "Failed to archive comment",
+        {headers: {accept: "application/json"}},
     );
-    if (!res.ok) {
-        const err = await res.json().catch(() => ({})) as ApiErrorBody;
-        throw commentMutationError(res.status, err, "Failed to archive comment");
-    }
 }

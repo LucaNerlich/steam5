@@ -13,8 +13,6 @@ const AVATAR_SIZE = 32;
 /**
  * Renders a player's avatar linked to their Steam profile.
  *
- * @param player - The player whose avatar and profile link are rendered.
- * @returns The linked avatar element.
  */
 function PlayerAvatar({player}: {player: PlayerInfo}): React.ReactElement {
     const displayName = player.personaName || "Player";
@@ -29,9 +27,6 @@ function PlayerAvatar({player}: {player: PlayerInfo}): React.ReactElement {
 /**
  * Creates the player presence label for the current round.
  *
- * @param uniquePlayerCount - The number of unique players currently present
- * @param reconnecting - Whether the presence connection is reconnecting
- * @returns The appropriate presence status label
  */
 function presenceLabel(uniquePlayerCount: number, reconnecting: boolean): string {
     if (reconnecting) return "Reconnecting…";
@@ -45,7 +40,6 @@ function presenceLabel(uniquePlayerCount: number, reconnecting: boolean): string
  * Always renders a fixed-height shell so delayed presence data cannot expand parent
  * headers (e.g. `.result-header`) when content mounts.
  *
- * @returns The presence indicator shell (empty while inactive).
  */
 export default function OtherPlayersNow(): React.ReactElement {
     const {uniquePlayerCount, players, status} = useRoundPresenceContext();

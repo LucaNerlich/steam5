@@ -1,9 +1,8 @@
 package org.steam5.domain.details;
 
 import org.apache.commons.lang3.StringUtils;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.steam5.repository.details.*;
 import org.steam5.service.DomainCacheEvictor;
@@ -17,8 +16,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 @Service
+@RequiredArgsConstructor
 public class SteamAppDetailService {
 
     private final SteamAppDetailRepository repository;
@@ -27,19 +29,6 @@ public class SteamAppDetailService {
     private final GenreRepository genreRepository;
     private final CategoryRepository categoryRepository;
     private final DomainCacheEvictor cacheEvictor;
-
-    public SteamAppDetailService(final SteamAppDetailRepository repository,
-                                 final DeveloperRepository developerRepository,
-                                 final PublisherRepository publisherRepository,
-                                 final GenreRepository genreRepository, final CategoryRepository categoryRepository,
-                                 final DomainCacheEvictor cacheEvictor) {
-        this.repository = repository;
-        this.developerRepository = developerRepository;
-        this.publisherRepository = publisherRepository;
-        this.genreRepository = genreRepository;
-        this.categoryRepository = categoryRepository;
-        this.cacheEvictor = cacheEvictor;
-    }
 
     private static Iterable<JsonNode> safeArray(JsonNode node) {
         if (node == null || !node.isArray()) {
@@ -115,6 +104,31 @@ public class SteamAppDetailService {
         return detail;
     }
 
+    /**
+     * Resolves each unique trimmed name to its entity, creating missing rows atomically with
+     * an advisory lock plus INSERT-if-absent so concurrent upserts cannot race the unique
+     * constraint and roll back the whole upsert.
+     */
+    private static <T> void addAllLookupOrCreate(final Collection<T> target,
+                                                 final JsonNode array,
+                                                 final Function<JsonNode, String> nameExtractor,
+                                                 final Function<String, Optional<T>> find,
+                                                 final Consumer<String> lock,
+                                                 final Consumer<String> insertIfAbsent) {
+        final Set<String> seen = new HashSet<>();
+        for (final JsonNode node : safeArray(array)) {
+            final String rawName = nameExtractor.apply(node);
+            final String name = rawName == null ? null : rawName.trim();
+            if (StringUtils.isBlank(name) || !seen.add(name.toLowerCase())) continue;
+            final T entity = find.apply(name).orElseGet(() -> {
+                lock.accept(name);
+                insertIfAbsent.accept(name);
+                return find.apply(name).orElseThrow();
+            });
+            target.add(entity);
+        }
+    }
+
     @Transactional
     public void upsertFromJson(final Long appId, final JsonNode data) {
         upsertFromJson(appId, data, true);
@@ -179,76 +193,27 @@ public class SteamAppDetailService {
         detail.getCategories().clear();
         detail.getMovies().clear();
 
-        // Developers (atomic lookup-or-create by name: INSERT ... ON CONFLICT
-        // DO NOTHING + select — a plain check-then-insert would race concurrent
-        // upserts, the loser would violate the unique constraint and roll back
-        // the whole upsert, permanently excluding an otherwise-fine app)
-        Set<String> seenDevelopers = new HashSet<>();
-        for (JsonNode devNode : safeArray(data.path("developers"))) {
-            final String rawName = devNode.asText(null);
-            final String trimmedName = rawName == null ? null : rawName.trim();
-            if (StringUtils.isBlank(trimmedName)) continue;
-            final String normalizedKey = trimmedName.toLowerCase();
-            if (!seenDevelopers.add(normalizedKey)) continue;
-            final Developer dev = developerRepository.findByNameIgnoreCase(trimmedName)
-                    .orElseGet(() -> {
-                        developerRepository.lockByNameIgnoreCase(trimmedName);
-                        developerRepository.insertIfAbsent(trimmedName);
-                        return developerRepository.findByNameIgnoreCase(trimmedName).orElseThrow();
-                    });
-            detail.getDevelopers().add(dev);
-        }
-
-        // Publishers (atomic lookup-or-create by name)
-        Set<String> seenPublishers = new HashSet<>();
-        for (JsonNode pubNode : safeArray(data.path("publishers"))) {
-            final String rawName = pubNode.asText(null);
-            final String trimmedName = rawName == null ? null : rawName.trim();
-            if (StringUtils.isBlank(trimmedName)) continue;
-            final String normalizedKey = trimmedName.toLowerCase();
-            if (!seenPublishers.add(normalizedKey)) continue;
-            final Publisher pub = publisherRepository.findByNameIgnoreCase(trimmedName)
-                    .orElseGet(() -> {
-                        publisherRepository.lockByNameIgnoreCase(trimmedName);
-                        publisherRepository.insertIfAbsent(trimmedName);
-                        return publisherRepository.findByNameIgnoreCase(trimmedName).orElseThrow();
-                    });
-            detail.getPublisher().add(pub);
-        }
-
-        // Categories (atomic lookup-or-create by description)
-        Set<String> seenCategories = new HashSet<>();
-        for (JsonNode genreNode : safeArray(data.path("categories"))) {
-            final String rawDesc = genreNode.path("description").asText(null);
-            final String trimmedDesc = rawDesc == null ? null : rawDesc.trim();
-            if (StringUtils.isBlank(trimmedDesc)) continue;
-            final String normalizedKey = trimmedDesc.toLowerCase();
-            if (!seenCategories.add(normalizedKey)) continue;
-            final Category g = categoryRepository.findByDescriptionIgnoreCase(trimmedDesc)
-                    .orElseGet(() -> {
-                        categoryRepository.lockByDescriptionIgnoreCase(trimmedDesc);
-                        categoryRepository.insertIfAbsent(trimmedDesc);
-                        return categoryRepository.findByDescriptionIgnoreCase(trimmedDesc).orElseThrow();
-                    });
-            detail.getCategories().add(g);
-        }
-
-        // Genres (atomic lookup-or-create by description)
-        Set<String> seenGenres = new HashSet<>();
-        for (JsonNode genreNode : safeArray(data.path("genres"))) {
-            final String rawDesc = genreNode.path("description").asText(null);
-            final String trimmedDesc = rawDesc == null ? null : rawDesc.trim();
-            if (StringUtils.isBlank(trimmedDesc)) continue;
-            final String normalizedKey = trimmedDesc.toLowerCase();
-            if (!seenGenres.add(normalizedKey)) continue;
-            final Genre g = genreRepository.findByDescriptionIgnoreCase(trimmedDesc)
-                    .orElseGet(() -> {
-                        genreRepository.lockByDescriptionIgnoreCase(trimmedDesc);
-                        genreRepository.insertIfAbsent(trimmedDesc);
-                        return genreRepository.findByDescriptionIgnoreCase(trimmedDesc).orElseThrow();
-                    });
-            detail.getGenres().add(g);
-        }
+        // Developers, publishers, categories, and genres all use atomic lookup-or-create.
+        addAllLookupOrCreate(detail.getDevelopers(), data.path("developers"),
+                node -> node.asText(null),
+                developerRepository::findByNameIgnoreCase,
+                developerRepository::lockByNameIgnoreCase,
+                developerRepository::insertIfAbsent);
+        addAllLookupOrCreate(detail.getPublisher(), data.path("publishers"),
+                node -> node.asText(null),
+                publisherRepository::findByNameIgnoreCase,
+                publisherRepository::lockByNameIgnoreCase,
+                publisherRepository::insertIfAbsent);
+        addAllLookupOrCreate(detail.getCategories(), data.path("categories"),
+                node -> node.path("description").asText(null),
+                categoryRepository::findByDescriptionIgnoreCase,
+                categoryRepository::lockByDescriptionIgnoreCase,
+                categoryRepository::insertIfAbsent);
+        addAllLookupOrCreate(detail.getGenres(), data.path("genres"),
+                node -> node.path("description").asText(null),
+                genreRepository::findByDescriptionIgnoreCase,
+                genreRepository::lockByDescriptionIgnoreCase,
+                genreRepository::insertIfAbsent);
 
         // Screenshots: update the existing rows in place by path_full so the blurhash
         // columns filled by BlurhashScreenshotsJob survive a details refresh.
@@ -318,21 +283,12 @@ public class SteamAppDetailService {
     }
 
     private void evictAppDetailAfterCommit(long appId, boolean clearReviewGameAggregates) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    if (clearReviewGameAggregates) {
-                        cacheEvictor.evictAppDetail(appId);
-                    } else {
-                        cacheEvictor.evictAppDetailEntry(appId);
-                    }
-                }
-            });
-        } else if (clearReviewGameAggregates) {
-            cacheEvictor.evictAppDetail(appId);
-        } else {
-            cacheEvictor.evictAppDetailEntry(appId);
-        }
+        DomainCacheEvictor.afterCommit(() -> {
+            if (clearReviewGameAggregates) {
+                cacheEvictor.evictAppDetail(appId);
+            } else {
+                cacheEvictor.evictAppDetailEntry(appId);
+            }
+        });
     }
 }

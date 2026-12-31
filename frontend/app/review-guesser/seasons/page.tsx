@@ -1,4 +1,3 @@
-import type {Metadata} from "next";
 import Link from "next/link";
 import {formatDate} from "@/lib/format";
 import {groupAwardsByCategory} from "@/lib/seasons";
@@ -6,7 +5,8 @@ import SeasonAwardPlacement from "@/components/SeasonAwardPlacement";
 import type {SeasonView} from "@/types/seasons";
 import "@/styles/components/seasons.css";
 import {Routes} from "../../routes";
-import {BACKEND_ORIGIN as backend, BACKEND_TIMEOUT_MS } from "@/lib/backend";
+import {fetchBackendJson} from "@/lib/backend";
+import {pageMetadata} from "@/lib/seo";
 
 type CurrentSeasonResponse = {
     season: SeasonView;
@@ -16,31 +16,21 @@ type CurrentSeasonResponse = {
 };
 
 async function loadCurrentSeason(): Promise<CurrentSeasonResponse | null> {
-    try {
-        const res = await fetch(`${backend}/api/seasons/current`, {
-            signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-            next: {revalidate: 300, tags: ["seasons-current"]}
-        });
-        if (!res.ok) return null;
-        return await res.json() as CurrentSeasonResponse;
-    } catch {
-        return null;
-    }
+    const {data} = await fetchBackendJson<CurrentSeasonResponse>(
+        "/api/seasons/current",
+        {revalidate: 300, tags: ["seasons-current"]},
+    );
+    return data;
 }
 
 // null means "could not load", [] means "no finished seasons yet": the page must not tell
 // visitors the archive is empty during a partial backend failure.
 export async function loadSeasons(): Promise<SeasonView[] | null> {
-    try {
-        const res = await fetch(`${backend}/api/seasons?limit=8`, {
-            signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-            next: {revalidate: 600, tags: ["seasons-list"]}
-        });
-        if (!res.ok) return null;
-        return await res.json() as SeasonView[];
-    } catch {
-        return null;
-    }
+    const {data} = await fetchBackendJson<SeasonView[]>(
+        "/api/seasons?limit=8",
+        {revalidate: 600, tags: ["seasons-list"]},
+    );
+    return data;
 }
 
 export default async function SeasonsPage() {
@@ -150,12 +140,10 @@ export default async function SeasonsPage() {
     );
 }
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
     title: "Seasons — Steam Review Guesser",
     description: "Track the current season schedule and browse past Steam Review Guesser award winners.",
-    alternates: {
-        canonical: Routes.seasons
-    },
+    path: Routes.seasons,
     keywords: [
         "seasons",
         "awards",
@@ -164,18 +152,8 @@ export const metadata: Metadata = {
         "competition",
         "schedule"
     ],
-    openGraph: {
-        title: "Steam Review Guesser Seasons",
-        description: "Track the current season schedule and browse past award winners.",
-        url: Routes.seasons,
-        images: ["/og"]
-    },
-    twitter: {
-        card: "summary_large_image",
-        title: "Steam Review Guesser Seasons",
-        description: "Track the current season schedule and browse past award winners.",
-        images: ["/og"]
-    }
-};
+    socialTitle: "Steam Review Guesser Seasons",
+    socialDescription: "Track the current season schedule and browse past award winners.",
+});
 
 export const revalidate = 300;

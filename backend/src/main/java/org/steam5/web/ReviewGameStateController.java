@@ -10,6 +10,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.steam5.domain.GameDate;
+import org.steam5.domain.Guess;
 import org.steam5.domain.ReviewGamePick;
 import org.steam5.domain.SteamAppReviews;
 import org.steam5.domain.User;
@@ -32,7 +33,6 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 @Slf4j
@@ -159,10 +160,7 @@ public class ReviewGameStateController {
     // caller's request for the same appId for free.
     @PostMapping("/guess")
     public ResponseEntity<GuessResponse> submitGuess(@RequestBody GuessRequest req) {
-        if (req == null || req.appId == null || req.bucketGuess == null) {
-            return ResponseEntity.badRequest().build();
-        }
-        if (!service.getBucketLabels().contains(req.bucketGuess)) {
+        if (!hasGuessFields(req) || !isKnownBucket(req.bucketGuess)) {
             return ResponseEntity.badRequest().build();
         }
 
@@ -192,15 +190,8 @@ public class ReviewGameStateController {
 
         final var guesses = currentPicksOnly(guessRepository.findAllForDay(steamId, date), todayAppIdByRound);
 
-        final Map<Long, Integer> totalReviewsByAppId = new HashMap<>(lookupTotalReviewsByAppId(guesses));
-        totalReviewsByAppId.putAll(recordedTotalsByAppId(picks));
-        final var dtos = guesses.stream().map(g -> new MyGuessDto(
-                g.getRoundIndex(),
-                g.getAppId(),
-                g.getSelectedBucket(),
-                g.getActualBucket(),
-                totalReviewsByAppId.getOrDefault(g.getAppId(), 0)
-        )).toList();
+        final Map<Long, Integer> recordedByAppId = recordedTotals(picks, ReviewGamePick::getAppId);
+        final var dtos = myGuessDtos(guesses, g -> recordedByAppId.get(g.getAppId()));
         // Per-user data: `private` prevents shared/CDN caches from ever storing it
         // (would otherwise risk serving one user's guesses to another).
         return ResponseEntity.ok()
@@ -213,12 +204,8 @@ public class ReviewGameStateController {
                                    @CurrentUser String steamId) {
         if (steamId == null) return ResponseEntity.status(401).build();
 
-        final LocalDate day;
-        try {
-            day = LocalDate.parse(date);
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().build();
-        }
+        final LocalDate day = parseDateOrNull(date);
+        if (day == null) return ResponseEntity.badRequest().build();
 
         final var allGuesses = guessRepository.findAllForDay(steamId, day);
         final boolean isToday = day.equals(GameDate.todayUtc());
@@ -227,15 +214,8 @@ public class ReviewGameStateController {
         final var guesses = isToday
                 ? currentPicksOnly(allGuesses, appIdByRound(service.generateDailyPicks()))
                 : allGuesses;
-        final Map<Long, Integer> totalReviewsByAppId = new HashMap<>(lookupTotalReviewsByAppId(guesses));
-        totalReviewsByAppId.putAll(recordedTotalsByAppId(pickRepository.findByPickDate(day)));
-        final var dtos = guesses.stream().map(g -> new MyGuessDto(
-                g.getRoundIndex(),
-                g.getAppId(),
-                g.getSelectedBucket(),
-                g.getActualBucket(),
-                totalReviewsByAppId.getOrDefault(g.getAppId(), 0)
-        )).toList();
+        final Map<Long, Integer> recordedByAppId = recordedTotals(pickRepository.findByPickDate(day), ReviewGamePick::getAppId);
+        final var dtos = myGuessDtos(guesses, g -> recordedByAppId.get(g.getAppId()));
 
         // Per-user data: never let a shared/CDN cache store it (would leak one
         // user's guesses to another). `private` restricts caching to the caller's
@@ -253,15 +233,10 @@ public class ReviewGameStateController {
                                        @CurrentUser String steamId) {
         if (steamId == null) return ResponseEntity.status(401).build();
 
-        final LocalDate start;
-        final LocalDate end;
-        try {
-            start = from == null || from.isBlank() ? LocalDate.of(1970, 1, 1) : LocalDate.parse(from);
-            end = to == null || to.isBlank() ? GameDate.todayUtc() : LocalDate.parse(to);
-        } catch (DateTimeParseException e) {
-            return ResponseEntity.badRequest().build();
-        }
-        if (end.isBefore(start)) return ResponseEntity.badRequest().build();
+        final DateRange range = parseDateRangeOrNull(from, to);
+        if (range == null || range.end().isBefore(range.start())) return ResponseEntity.badRequest().build();
+        final LocalDate start = range.start();
+        final LocalDate end = range.end();
 
         final var picks = pickRepository.findByPickDateBetween(start, end);
         // A guess is only worth counting when it belongs to a pick still served for that day:
@@ -273,17 +248,8 @@ public class ReviewGameStateController {
         final var guesses = guessRepository.findBySteamIdBetween(steamId, start, end).stream()
                 .filter(g -> servedPicks.contains(g.getGameDate() + "|" + g.getAppId()))
                 .toList();
-        final Map<Long, Integer> totalReviewsByAppId = lookupTotalReviewsByAppId(guesses);
-        final Map<String, Integer> recordedByDayApp = recordedTotalsByDayApp(picks);
-        final var dtos = guesses.stream().map(g -> new MyGuessDto(
-                g.getRoundIndex(),
-                g.getAppId(),
-                g.getSelectedBucket(),
-                g.getActualBucket(),
-                recordedByDayApp.getOrDefault(
-                        g.getGameDate() + "|" + g.getAppId(),
-                        totalReviewsByAppId.getOrDefault(g.getAppId(), 0))
-        )).toList();
+        final Map<String, Integer> recordedByDayApp = recordedTotals(picks, p -> p.getPickDate() + "|" + p.getAppId());
+        final var dtos = myGuessDtos(guesses, g -> recordedByDayApp.get(g.getGameDate() + "|" + g.getAppId()));
 
         return ResponseEntity.ok()
                 .header("Cache-Control", "private, s-maxage=600, max-age=300")
@@ -294,29 +260,8 @@ public class ReviewGameStateController {
     @Cacheable(value = "review-game", key = "'today-picks:' + T(org.steam5.domain.GameDate).todayUtc()", unless = CACHE_ONLY_2XX_NONEMPTY_PICKS)
     public ResponseEntity<ReviewGameStateDto> getToday() {
         final List<ReviewGamePick> picks = service.generateDailyPicks();
-        final List<Long> appIds = picks.stream().map(ReviewGamePick::getAppId).toList();
-        final List<SteamAppDetail> fetched = detailService.findAllByAppIdIn(appIds).stream().toList();
-        // Ensure details preserve the appIds order so round indices match what the user sees
-        final Map<Long, SteamAppDetail> byId = new HashMap<>();
-        for (SteamAppDetail d : fetched) {
-            byId.put(d.getAppId(), d);
-        }
-        final List<SteamAppDetail> details = appIds.stream()
-                .map(byId::get)
-                .filter(Objects::nonNull)
-                .toList();
-
-        if (appIds.size() != details.size()) {
-            throw new ReviewGameException(500, "Number of appIds and details don't match");
-        }
-
         final LocalDate day = picks.isEmpty() ? GameDate.todayUtc() : picks.getFirst().getPickDate();
-        final var body = new ReviewGameStateDto(day, service.getBucketLabels(), service.getBucketTitles(), details);
-        final String etag = weakEtagForBody(body);
-        return ResponseEntity.ok()
-                .eTag(etag)
-                .header("Cache-Control", CACHE_LIVE)
-                .body(body);
+        return roundStateResponse(day, picks, CACHE_LIVE, "Number of appIds and details don't match");
     }
 
     public record ReviewGameStateDto(LocalDate date, List<String> buckets, List<String> bucketTitles,
@@ -347,17 +292,13 @@ public class ReviewGameStateController {
                 result.put("nextChallengeTime", nextChallenge.toString()); // ISO-8601 format in UTC (e.g., "2024-01-15T00:01:00Z")
             } else {
                 // Fallback: calculate manually if trigger not found
-                final OffsetDateTime todayAt010 = now.toLocalDate().atStartOfDay().atOffset(now.getOffset()).plusMinutes(1);
-                final OffsetDateTime nextChallenge = now.isBefore(todayAt010) ? todayAt010 : todayAt010.plusDays(1);
-                result.put("nextChallengeTime", nextChallenge.toString());
+                result.put("nextChallengeTime", nextChallengeFallback(now).toString());
             }
         } catch (SchedulerException e) {
             // Fallback: calculate manually if scheduler query fails
             // Note: This assumes the cron runs at 00:01 UTC (which is 01:01 CET or 02:01 CEST)
-            final java.time.ZonedDateTime nowUtc = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
-            final java.time.ZonedDateTime todayAt010Utc = nowUtc.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).plusMinutes(1);
-            final java.time.ZonedDateTime nextChallengeUtc = nowUtc.isBefore(todayAt010Utc) ? todayAt010Utc : todayAt010Utc.plusDays(1);
-            result.put("nextChallengeTime", nextChallengeUtc.toOffsetDateTime().toString());
+            result.put("nextChallengeTime",
+                    nextChallengeFallback(OffsetDateTime.now(java.time.ZoneOffset.UTC)).toString());
         }
         
         result.put("serverTimezoneOffset", now.getOffset().getTotalSeconds() / 60); // minutes from UTC
@@ -391,7 +332,7 @@ public class ReviewGameStateController {
     @PostMapping("/guess-auth")
     public ResponseEntity<GuessResponse> submitGuessAuthenticated(@CurrentUser String steamId,
                                                                   @RequestBody GuessRequest req) {
-        if (req == null || req.appId == null || req.bucketGuess == null) {
+        if (!hasGuessFields(req)) {
             return ResponseEntity.badRequest().build();
         }
         if (steamId == null) {
@@ -402,7 +343,7 @@ public class ReviewGameStateController {
         // GuessRepository#aggregateAllTimeStatsHavingMinRounds), which would
         // throw and break the nightly PlayerSpotlight job for every future run
         // until the row is removed. Reject before it ever reaches persistence.
-        if (!service.getBucketLabels().contains(req.bucketGuess)) {
+        if (!isKnownBucket(req.bucketGuess)) {
             return ResponseEntity.badRequest().build();
         }
 
@@ -446,8 +387,7 @@ public class ReviewGameStateController {
         if (existingOpt.isPresent()) {
             final var g = existingOpt.get();
             if (Objects.equals(g.getAppId(), req.appId)) {
-                final boolean alreadyOk = g.getActualBucket() != null && g.getActualBucket().equals(g.getSelectedBucket());
-                return ResponseEntity.ok(new GuessResponse(g.getAppId(), total, g.getActualBucket(), alreadyOk));
+                return existingGuessResponse(g, total);
             }
             // Stale row for a different app at this round: replace it through the create path
             // below so created_at and the guesses counter are set in one place.
@@ -472,9 +412,7 @@ public class ReviewGameStateController {
             // keep concurrent double-submits idempotent.
             final var existing = guessRepository.findBySteamIdAndGameDateAndRoundIndex(steamId, date, roundIndex);
             if (existing.isPresent()) {
-                final var g = existing.get();
-                final boolean alreadyOk = g.getActualBucket() != null && g.getActualBucket().equals(g.getSelectedBucket());
-                return ResponseEntity.ok(new GuessResponse(g.getAppId(), total, g.getActualBucket(), alreadyOk));
+                return existingGuessResponse(existing.get(), total);
             }
             // Conflict with no persisted row: never fall through to a success
             // response for a guess that was not saved.
@@ -490,35 +428,17 @@ public class ReviewGameStateController {
     @GetMapping("/day/{date}")
     @Cacheable(value = "review-game", key = "'picks:' + #date", unless = CACHE_ONLY_2XX)
     public ResponseEntity<ReviewGameStateDto> getByDate(@PathVariable("date") String date) {
-        final java.time.LocalDate day;
-        try {
-            day = java.time.LocalDate.parse(date);
-        } catch (Exception e) {
+        final LocalDate day = parseDateOrNull(date);
+        if (day == null) {
             return ResponseEntity.badRequest().build();
         }
         final List<ReviewGamePick> picks = pickRepository.findByPickDate(day);
         if (picks.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
-        final List<Long> appIds = picks.stream().map(ReviewGamePick::getAppId).toList();
-        final List<SteamAppDetail> fetched = detailService.findAllByAppIdIn(appIds).stream().toList();
-        final Map<Long, SteamAppDetail> byId = new HashMap<>();
-        for (SteamAppDetail d : fetched) byId.put(d.getAppId(), d);
-        final List<SteamAppDetail> details = appIds.stream()
-                .map(byId::get)
-                .filter(Objects::nonNull)
-                .toList();
-        if (appIds.size() != details.size()) {
-            throw new ReviewGameException(500, "Number of appIds and details don't match for day " + date);
-        }
         final boolean isToday = day.equals(GameDate.todayUtc());
-        final var body = new ReviewGameStateDto(day, service.getBucketLabels(), service.getBucketTitles(), details);
-        final String etag = weakEtagForBody(body);
-        final String cc = isToday ? CACHE_LIVE : CACHE_HISTORICAL;
-        return ResponseEntity.ok()
-                .eTag(etag)
-                .header("Cache-Control", cc)
-                .body(body);
+        return roundStateResponse(day, picks, isToday ? CACHE_LIVE : CACHE_HISTORICAL,
+                "Number of appIds and details don't match for day " + date);
     }
 
     public record DayAnswer(Long appId, int totalReviews, String actualBucket) {
@@ -535,10 +455,8 @@ public class ReviewGameStateController {
     @GetMapping("/day/{date}/answers")
     @Cacheable(value = "review-game", key = "'answers:' + #date", unless = CACHE_ONLY_2XX)
     public ResponseEntity<List<DayAnswer>> getDayAnswers(@PathVariable("date") String date) {
-        final LocalDate day;
-        try {
-            day = LocalDate.parse(date);
-        } catch (Exception e) {
+        final LocalDate day = parseDateOrNull(date);
+        if (day == null) {
             return ResponseEntity.badRequest().build();
         }
         if (!day.isBefore(GameDate.todayUtc())) {
@@ -659,14 +577,12 @@ public class ReviewGameStateController {
         // Malformed dates must 400, not 500. (Unbounded ranges are safe: the
         // computation iterates only pick dates that actually exist in range,
         // not every calendar day between from and to.)
-        final java.time.LocalDate start;
-        final java.time.LocalDate end;
-        try {
-            start = from == null || from.isBlank() ? java.time.LocalDate.of(1970, 1, 1) : java.time.LocalDate.parse(from);
-            end = to == null || to.isBlank() ? GameDate.todayUtc() : java.time.LocalDate.parse(to);
-        } catch (java.time.format.DateTimeParseException e) {
+        final DateRange range = parseDateRangeOrNull(from, to);
+        if (range == null) {
             return ResponseEntity.badRequest().build();
         }
+        final LocalDate start = range.start();
+        final LocalDate end = range.end();
         // Only the all-time view (both from and to absent/blank) is cached; its key is the
         // 'min'/'max' literal pair, so every blank spelling collapses onto it. Explicit ranges
         // bypass the cache (the @Cacheable condition above), so they cannot mint unbounded keys
@@ -679,65 +595,36 @@ public class ReviewGameStateController {
             return ResponseEntity.badRequest().build();
         }
         if (end.isBefore(start)) return ResponseEntity.badRequest().build();
-        final var result = computeAlwaysPickForRange(start, end);
+        final List<AlwaysPickScore> scores = computeAlwaysPickForRange(start, end);
         return ResponseEntity.ok()
                 .header("Cache-Control", "public, s-maxage=3600, max-age=600")
-                .body(new HistoricalAlwaysPickResponse(start.toString(), end.toString(), result.scores()));
-    }
-
-    private record AlwaysPickComputation(int rounds, List<AlwaysPickScore> scores) {
+                .body(new HistoricalAlwaysPickResponse(start.toString(), end.toString(), scores));
     }
 
     /**
-     * Computes the AlwaysPickComputation for a given date range. This involves analyzing the
-     * app IDs associated with review game picks within the specified range and computing
-     * scores for each bucket label based on historical data.
-     *
-     * @param start The start date of the range for computation, inclusive.
-     * @param end The end date of the range for computation, inclusive.
-     * @return An instance of AlwaysPickComputation, containing the computed results including
-     *         the number of rounds analyzed and the corresponding scores for each label.
+     * Computes always-pick scores for a date range from the picks stored in it.
+     * Iterating only stored picks (never empty calendar days) keeps an unbounded
+     * or very wide date span from becoming a CPU DoS.
      */
-    private AlwaysPickComputation computeAlwaysPickForRange(java.time.LocalDate start, java.time.LocalDate end) {
+    private List<AlwaysPickScore> computeAlwaysPickForRange(LocalDate start, LocalDate end) {
         final List<String> labels = service.getBucketLabels();
-        // Collect all appIds for dates in range, preserving chronological order per day
-        final List<ReviewGamePick> picksInRange = pickRepository.findByPickDateBetween(start, end);
-        final Map<LocalDate, List<ReviewGamePick>> picksByDate = new HashMap<>();
-        for (ReviewGamePick pick : picksInRange) {
-            picksByDate.computeIfAbsent(pick.getPickDate(), ignored -> new ArrayList<>()).add(pick);
-        }
-        picksByDate.values().forEach(picks -> picks.sort(
-                // Match the player-visible round order (explicit round index,
-                // legacy rows fall back to createdAt/id).
-                Comparator.comparing(org.steam5.domain.ReviewGamePick::getRoundIndex, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(org.steam5.domain.ReviewGamePick::getCreatedAt)
-                        .thenComparing(org.steam5.domain.ReviewGamePick::getId)
-        ));
-
-        // Iterate only the pick dates that actually exist in range, in
-        // chronological order. Iterating every calendar day between start and
-        // end (potentially millions of empty days for to=9999-12-31) was an
-        // anonymous CPU DoS; days without picks contribute nothing.
         final List<String> actualBuckets = new ArrayList<>();
         final List<Long> appIds = new ArrayList<>();
         final Set<Long> legacyAppIds = new HashSet<>();
         final Set<String> labelSet = new HashSet<>(labels);
-        for (LocalDate d : picksByDate.keySet().stream().sorted().toList()) {
-            final List<org.steam5.domain.ReviewGamePick> picks = picksByDate.get(d);
-            for (org.steam5.domain.ReviewGamePick p : picks) {
-                appIds.add(p.getAppId());
-                if (p.getActualBucket() != null && labelSet.contains(p.getActualBucket())) {
-                    // The answer recorded when the round was played stays authoritative.
-                    actualBuckets.add(p.getActualBucket());
-                } else if (p.getTotalReviews() != null) {
-                    // Not a legacy row, but its label is from an older boundary set: map the
-                    // recorded count under today's labels instead of returning an unknown label.
-                    actualBuckets.add(service.inferBucket(p.getTotalReviews()));
-                } else {
-                    // Legacy row: no recorded answer, fall back to the current snapshot.
-                    actualBuckets.add(null);
-                    legacyAppIds.add(p.getAppId());
-                }
+        for (ReviewGamePick p : pickRepository.findByPickDateBetween(start, end)) {
+            appIds.add(p.getAppId());
+            if (p.getActualBucket() != null && labelSet.contains(p.getActualBucket())) {
+                // The answer recorded when the round was played stays authoritative.
+                actualBuckets.add(p.getActualBucket());
+            } else if (p.getTotalReviews() != null) {
+                // Not a legacy row, but its label is from an older boundary set: map the
+                // recorded count under today's labels instead of returning an unknown label.
+                actualBuckets.add(service.inferBucket(p.getTotalReviews()));
+            } else {
+                // Legacy row: no recorded answer, fall back to the current snapshot.
+                actualBuckets.add(null);
+                legacyAppIds.add(p.getAppId());
             }
         }
         final Map<Long, Integer> legacyTotals = lookupTotalReviewsByAppIds(legacyAppIds);
@@ -747,7 +634,7 @@ public class ReviewGameStateController {
             }
         }
         final int rounds = actualBuckets.size();
-        final java.util.ArrayList<AlwaysPickScore> out = new java.util.ArrayList<>();
+        final List<AlwaysPickScore> out = new ArrayList<>();
         for (int i = 0; i < labels.size(); i++) {
             final String selected = labels.get(i);
             int sum = 0;
@@ -755,32 +642,95 @@ public class ReviewGameStateController {
             final double avg = rounds == 0 ? 0.0 : ((double) sum) / rounds;
             out.add(new AlwaysPickScore(i + 1, selected, avg, rounds));
         }
-        return new AlwaysPickComputation(rounds, out);
+        return out;
     }
 
-    /** Recorded totals for one day's picks, keyed by app id; legacy null answers are skipped. */
-    private Map<Long, Integer> recordedTotalsByAppId(List<org.steam5.domain.ReviewGamePick> picks) {
-        final Map<Long, Integer> totals = new HashMap<>();
-        for (org.steam5.domain.ReviewGamePick p : picks) {
+    private static boolean hasGuessFields(GuessRequest req) {
+        return req != null && req.appId != null && req.bucketGuess != null;
+    }
+
+    private boolean isKnownBucket(String bucketGuess) {
+        return service.getBucketLabels().contains(bucketGuess);
+    }
+
+    private static ResponseEntity<GuessResponse> existingGuessResponse(Guess g, int total) {
+        final boolean alreadyOk = g.getActualBucket() != null && g.getActualBucket().equals(g.getSelectedBucket());
+        return ResponseEntity.ok(new GuessResponse(g.getAppId(), total, g.getActualBucket(), alreadyOk));
+    }
+
+    private static LocalDate parseDateOrNull(String date) {
+        try {
+            return LocalDate.parse(date);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private record DateRange(LocalDate start, LocalDate end) {
+    }
+
+    private static DateRange parseDateRangeOrNull(String from, String to) {
+        try {
+            return new DateRange(
+                    from == null || from.isBlank() ? LocalDate.of(1970, 1, 1) : LocalDate.parse(from),
+                    to == null || to.isBlank() ? GameDate.todayUtc() : LocalDate.parse(to));
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    private static OffsetDateTime nextChallengeFallback(OffsetDateTime now) {
+        final OffsetDateTime todayAt010 = now.toLocalDate().atStartOfDay().atOffset(now.getOffset()).plusMinutes(1);
+        return now.isBefore(todayAt010) ? todayAt010 : todayAt010.plusDays(1);
+    }
+
+    private ResponseEntity<ReviewGameStateDto> roundStateResponse(
+            LocalDate day, List<ReviewGamePick> picks, String cacheControl, String mismatchMessage) {
+        final List<Long> appIds = picks.stream().map(ReviewGamePick::getAppId).toList();
+        // Ensure details preserve the appIds order so round indices match what the user sees
+        final Map<Long, SteamAppDetail> byId = new HashMap<>();
+        for (SteamAppDetail d : detailService.findAllByAppIdIn(appIds)) {
+            byId.put(d.getAppId(), d);
+        }
+        final List<SteamAppDetail> details = appIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList();
+        if (appIds.size() != details.size()) {
+            throw new ReviewGameException(500, mismatchMessage);
+        }
+        final var body = new ReviewGameStateDto(day, service.getBucketLabels(), service.getBucketTitles(), details);
+        return ResponseEntity.ok()
+                .eTag(weakEtagForBody(body))
+                .header("Cache-Control", cacheControl)
+                .body(body);
+    }
+
+    private List<MyGuessDto> myGuessDtos(List<Guess> guesses, Function<Guess, Integer> recordedTotal) {
+        final Map<Long, Integer> liveTotals = lookupTotalReviewsByAppId(guesses);
+        return guesses.stream().map(g -> {
+            final Integer recorded = recordedTotal.apply(g);
+            return new MyGuessDto(
+                    g.getRoundIndex(),
+                    g.getAppId(),
+                    g.getSelectedBucket(),
+                    g.getActualBucket(),
+                    recorded != null ? recorded : liveTotals.getOrDefault(g.getAppId(), 0));
+        }).toList();
+    }
+
+    /** Recorded totals for picks under a caller-chosen key; legacy null answers are skipped. */
+    private static <K> Map<K, Integer> recordedTotals(List<ReviewGamePick> picks, Function<ReviewGamePick, K> key) {
+        final Map<K, Integer> totals = new HashMap<>();
+        for (ReviewGamePick p : picks) {
             if (p.getTotalReviews() != null) {
-                totals.put(p.getAppId(), p.getTotalReviews());
+                totals.put(key.apply(p), p.getTotalReviews());
             }
         }
         return totals;
     }
 
-    /** Recorded totals across days, keyed by {@code pickDate|appId}; null answers are skipped. */
-    private Map<String, Integer> recordedTotalsByDayApp(List<org.steam5.domain.ReviewGamePick> picks) {
-        final Map<String, Integer> totals = new HashMap<>();
-        for (org.steam5.domain.ReviewGamePick p : picks) {
-            if (p.getTotalReviews() != null) {
-                totals.put(p.getPickDate() + "|" + p.getAppId(), p.getTotalReviews());
-            }
-        }
-        return totals;
-    }
-
-    private Map<Long, Integer> lookupTotalReviewsByAppId(List<org.steam5.domain.Guess> guesses) {
+    private Map<Long, Integer> lookupTotalReviewsByAppId(List<Guess> guesses) {
         final Set<Long> appIds = new HashSet<>();
         for (org.steam5.domain.Guess guess : guesses) {
             if (guess.getAppId() != null) {
@@ -796,7 +746,6 @@ public class ReviewGameStateController {
      * each lookup also pushed a short-lived {@code review-count} entry into the
      * shared {@code review-game} cache, evicting the page entries.
      *
-     * @param appIds the app ids to load; duplicates and unknown ids are harmless
      * @return totals by app id; ids without a reviews row are absent (callers default to 0)
      */
     private Map<Long, Integer> lookupTotalReviewsByAppIds(Collection<Long> appIds) {

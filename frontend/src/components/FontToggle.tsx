@@ -1,18 +1,14 @@
 "use client";
 
 import {useEffect, useState, useSyncExternalStore} from "react";
+import {readStorageItem, writeStorageItem} from "@/lib/storage";
 
 type FontChoice = "krypton" | "neon" | 'argon' | 'radon' | 'xenon' | 'space' | 'pixel-square';
 
 const emptySubscribe = () => () => {};
 
 export function readStoredFont(): string | null {
-    try {
-        return window.localStorage.getItem('font-family-choice');
-    } catch {
-        // Site data blocked: fall back to the default font instead of aborting hydration.
-        return null;
-    }
+    return readStorageItem('font-family-choice');
 }
 
 const FONT_STACK = 'system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, sans-serif';
@@ -56,13 +52,8 @@ export default function FontToggle() {
         if (font === 'krypton') root.removeAttribute('data-font');
         else root.setAttribute('data-font', font);
         // persist only when actually changed
-        const current = readStoredFont();
-        if (current !== font) {
-            try {
-                window.localStorage.setItem('font-family-choice', font);
-            } catch {
-                // Persistence unavailable; the selected font still applies for this visit.
-            }
+        if (readStoredFont() !== font) {
+            writeStorageItem('font-family-choice', font);
         }
     }, [font]);
 
